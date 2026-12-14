@@ -1,0 +1,22 @@
+[
+  {
+    "session_id": "sample-001",
+    "developer_id": "dev-placeholder",
+    "timestamp": "2026-12-14T09:00:00Z",
+    "duration_minutes": 45,
+    "activity_type": "deep_coding",
+    "context_switches": 1,
+    "interruption_count": 0,
+    "notes": "Synthetic sample event for schema validation only."
+  },
+  {
+    "session_id": "sample-002",
+    "developer_id": "dev-placeholder",
+    "timestamp": "2026-12-14T10:00:00Z",
+    "duration_minutes": 20,
+    "activity_type": "code_review",
+    "context_switches": 4,
+    "interruption_count": 2,
+    "notes": "Synthetic sample event for schema validation only."
+  }
+]

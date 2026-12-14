@@ -1,0 +1,9 @@
+# Core dependencies (foundation)
+# The Day 1 core foundation uses Python 3.12 standard library modules for zero-friction startup.
+# Planned analytics, visualization, and dashboard dependencies:
+pandas>=2.2.0
+plotly>=5.24.0
+streamlit>=1.39.0
+
+# Development & testing
+pytest>=8.3.0

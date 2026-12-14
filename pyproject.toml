@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cognistream"
+version = "0.1.0"
+description = "Developer Flow-State & Cognitive Load Analytics platform foundation."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+analytics = [
+  "pandas>=2.2.0",
+  "plotly>=5.24.0",
+  "streamlit>=1.39.0",
+]
+dev = [
+  "pytest>=8.3.0",
+]
+
+[project.scripts]
+cognistream = "cognistream.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

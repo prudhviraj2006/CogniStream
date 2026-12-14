@@ -1,0 +1,16 @@
+{
+  "app_name": "CogniStream",
+  "version": "0.1.0",
+  "environment": "development",
+  "data_dir": "data",
+  "raw_data_dir": "data/raw",
+  "processed_data_dir": "data/processed",
+  "sample_data_file": "data/sample/sample_activity.json",
+  "analytics": {
+    "min_flow_session_minutes": 25,
+    "context_switch_threshold_per_hour": 6
+  },
+  "reporting": {
+    "default_format": "json"
+  }
+}
