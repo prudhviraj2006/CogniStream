@@ -1,5 +1,6 @@
 """Tests for developer activity models, loading, and preprocessing."""
 
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,7 @@ from cognistream.data import (
     ActivityRecord,
     load_activity_records,
     normalize_activity_records,
+    partition_valid_records,
     save_processed_records,
     summarize_records,
 )
@@ -60,3 +62,45 @@ def test_negative_duration_raises_value_error() -> None:
                 "activity_type": "coding",
             }
         )
+
+
+def test_missing_timestamp_and_mixed_timezone_handling() -> None:
+    with pytest.raises(ValueError, match="timestamp"):
+        ActivityRecord.from_dict(
+            {
+                "session_id": "bad-ts",
+                "developer_id": "dev-1",
+                "timestamp": "",
+                "duration_minutes": 20,
+                "activity_type": "coding",
+            }
+        )
+
+    naive = ActivityRecord(
+        session_id="naive-1",
+        developer_id="dev-1",
+        timestamp=datetime(2026, 12, 15, 11, 0),
+        duration_minutes=30.0,
+        activity_type="coding",
+    )
+    aware = ActivityRecord(
+        session_id="aware-1",
+        developer_id="dev-1",
+        timestamp=datetime(2026, 12, 15, 9, 0, tzinfo=timezone.utc),
+        duration_minutes=40.0,
+        activity_type="coding",
+    )
+    missing_ts = ActivityRecord(
+        session_id="missing-ts",
+        developer_id="dev-1",
+        timestamp=None,  # type: ignore[arg-type]
+        duration_minutes=20.0,
+        activity_type="coding",
+    )
+
+    normalized = normalize_activity_records([naive, missing_ts, aware])
+    assert [r.session_id for r in normalized] == ["aware-1", "naive-1"]
+
+    valid, reasons = partition_valid_records([naive, missing_ts, aware])
+    assert [r.session_id for r in valid] == ["aware-1", "naive-1"]
+    assert len(reasons) == 1

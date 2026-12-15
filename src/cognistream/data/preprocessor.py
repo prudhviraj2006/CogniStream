@@ -2,17 +2,68 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+import math
 from typing import Iterable
 
 from cognistream.data.models import ActivityRecord, DatasetSummary
 
 
+def sortable_timestamp(timestamp: datetime) -> datetime:
+    """Normalize a datetime to UTC-aware so mixed naive/aware values compare safely."""
+    if timestamp.tzinfo is None:
+        return timestamp.replace(tzinfo=timezone.utc)
+    return timestamp.astimezone(timezone.utc)
+
+
+def _validate_record(record: object) -> str | None:
+    """Return a validation error description if an activity record is incomplete or invalid."""
+    if not isinstance(record, ActivityRecord):
+        return "Record is not an ActivityRecord instance."
+    if not record.session_id or not str(record.session_id).strip():
+        return "Missing session_id."
+    if not record.activity_type or not str(record.activity_type).strip():
+        return f"Session '{record.session_id}': missing activity_type."
+    if not isinstance(record.timestamp, datetime):
+        return f"Session '{record.session_id}': missing or invalid timestamp."
+    if (
+        not isinstance(record.duration_minutes, (int, float))
+        or isinstance(record.duration_minutes, bool)
+        or not math.isfinite(record.duration_minutes)
+        or record.duration_minutes <= 0
+    ):
+        return f"Session '{record.session_id}': duration_minutes must be finite and > 0."
+    if record.context_switches < 0 or record.interruption_count < 0:
+        return f"Session '{record.session_id}': negative switch or interruption count."
+    return None
+
+
+def partition_valid_records(
+    records: Iterable[ActivityRecord],
+) -> tuple[list[ActivityRecord], list[str]]:
+    """Split input records into chronologically sorted valid records and invalid-record reasons."""
+    valid: list[ActivityRecord] = []
+    reasons: list[str] = []
+
+    for index, record in enumerate(records):
+        error = _validate_record(record)
+        if error is not None:
+            reasons.append(f"Record #{index}: {error}")
+            continue
+        valid.append(record)
+
+    valid.sort(key=lambda item: sortable_timestamp(item.timestamp))
+    return valid, reasons
+
+
 def normalize_activity_records(records: Iterable[ActivityRecord]) -> list[ActivityRecord]:
-    """Deduplicate by session_id and sort activity records chronologically."""
+    """Deduplicate by session_id, discard records without timestamps, and sort chronologically."""
     unique_by_session: dict[str, ActivityRecord] = {}
     for record in records:
+        if not isinstance(record, ActivityRecord) or not isinstance(record.timestamp, datetime):
+            continue
         unique_by_session[record.session_id] = record
-    return sorted(unique_by_session.values(), key=lambda item: item.timestamp)
+    return sorted(unique_by_session.values(), key=lambda item: sortable_timestamp(item.timestamp))
 
 
 def summarize_records(records: Iterable[ActivityRecord]) -> DatasetSummary:

@@ -64,7 +64,8 @@ def format_status_banner(config: AppConfig) -> str:
         f"{config.app_name} v{config.version} [{config.environment}]\n"
         f"Data directory: {config.data_dir}\n"
         f"Sample dataset: {config.sample_data_file}\n"
-        "Status: Initial project foundation ready (analytics modules in baseline scaffold stage)."
+        "Status: Flow-state and cognitive-load rule-based analytics active "
+        "(productivity trends and full dashboard remain in progress)."
     )
 
 

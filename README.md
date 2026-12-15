@@ -2,7 +2,7 @@
 
 **Developer Flow-State & Cognitive Load Analytics**
 
-> **Project Status:** Day 1 — Initial project foundation and modular scaffolding. Core analytics, cognitive modeling, and full visualizations described below are planned capabilities and are not yet fully implemented.
+> **Project Status:** Core Analytics Implemented (Commit 2) — Rule-based flow-state and cognitive-load analytics are implemented and tested. Longitudinal productivity trends and interactive dashboard visualizations remain planned capabilities.
 
 ---
 
@@ -12,22 +12,27 @@ CogniStream is designed to help developers and engineering teams understand work
 
 ---
 
-## Planned Capabilities
+## Capabilities & Implementation Status
 
-1. **Developer Activity Data Management** — Structured ingestion, validation, normalization, and storage of developer activity and session logs.
-2. **Flow-State Analytics** — Identification and scoring of sustained, low-interruption deep-work intervals.
-3. **Cognitive Load Analysis** — Measurement of task switching, interruptions, and workload fragmentation signals.
-4. **Productivity Trend Analysis** — Longitudinal aggregation of activity distributions and focus trends over time.
-5. **Data Visualization & Reporting** — Interactive dashboards and structured report exports (JSON / CSV / Markdown).
+### Implemented Core Analytics (Rule-Based)
 
-### Current Foundation (Day 1)
+1. **Developer Activity Data Management** (`cognistream.data`) — JSON/CSV ingestion, `ActivityRecord` validation, chronological deduplication (including safe handling of missing timestamps and mixed naive/aware datetimes), and record partitioning for invalid/incomplete inputs.
+2. **Flow-State Analytics** (`cognistream.analytics.flow_state.FlowStateAnalyzer`)
+   - Identifies uninterrupted work sessions (`interruption_count == 0` and `duration_minutes >= min_flow_session_minutes`).
+   - Computes duration totals, uninterrupted time ratio, average session duration, longest uninterrupted session, and interruption/switch rates per hour.
+   - Scores each session on a transparent 0–100 rule-based scale (duration component + continuity component penalized by interruptions and context switches), categorizes into `Deep Flow`, `Moderate Focus`, `Light Focus`, or `Fragmented`, and attaches a human-readable explanation per session.
+3. **Cognitive Load Analysis** (`cognistream.analytics.cognitive_load.CognitiveLoadAnalyzer`)
+   - Computes context-switching frequency (`context_switches_per_hour`), activity-type transition rate, interruption patterns (total, hourly rate, interrupted session ratio, breakdown by activity type, and peak interruption session).
+   - Measures workload fragmentation via short-session ratio, switching/interruption pressure, and a bounded `fragmentation_index` (`0.0–1.0`, `Low` / `Moderate` / `High`).
+   - Detects individual high-switching sessions and hourly UTC windows (`high_switching_periods`) meeting or exceeding `context_switch_threshold_per_hour`.
+   - Outputs an estimated `0–100` cognitive-load indicator (`Low` / `Moderate` / `High` / `Insufficient Data`) with plain-language explanations and explicit `low_sample_confidence` / `is_estimated_indicator` flags.
 
-- Clean `src/`-layout Python package (`cognistream`) with separated `data`, `analytics`, `reporting`, and `ui` layers.
-- Configuration loader (`config/default_settings.json` + environment overrides).
-- Activity data schema (`ActivityRecord`), JSON/CSV loader, and chronological deduplication preprocessor.
-- Abstract `BaseAnalyzer` interface with baseline placeholder scaffolds (`FlowStateAnalyzer`, `CognitiveLoadAnalyzer`, `ProductivityAnalyzer`).
-- Basic CLI entry point (`status` and `preview` commands) and Streamlit dashboard skeleton (`src/cognistream/ui/dashboard.py`).
-- Unit test suite covering configuration, data pipeline, baseline analyzer interfaces, reporting, and CLI execution.
+> **Methodology Note:** Flow-state scores and cognitive-load indicators are transparent, rule-based heuristic estimates derived solely from `ActivityRecord` metadata (`duration_minutes`, `interruption_count`, `context_switches`, `activity_type`, `timestamp`). They are **not** scientifically validated cognitive measurements.
+
+### Planned Capabilities (Not Yet Fully Implemented)
+
+4. **Productivity Trend Analysis** (`cognistream.analytics.productivity`) — Currently provides baseline duration aggregation by activity type; longitudinal time-series trend modeling is planned.
+5. **Data Visualization & Reporting** (`cognistream.reporting`, `cognistream.ui.dashboard`) — JSON report payload assembly and a minimal Streamlit skeleton exist; interactive Plotly charts, CSV/Markdown exports, and full dashboard UI are not yet implemented.
 
 ---
 
@@ -85,8 +90,10 @@ CogniStream/
     ├── __init__.py
     ├── test_analytics_foundation.py
     ├── test_cli.py
+    ├── test_cognitive_load_analytics.py
     ├── test_config.py
-    └── test_data_pipeline.py
+    ├── test_data_pipeline.py
+    └── test_flow_state_analytics.py
 ```
 
 ---

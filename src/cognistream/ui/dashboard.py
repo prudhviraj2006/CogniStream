@@ -22,9 +22,9 @@ def render_dashboard() -> None:
     st.caption("Developer Flow-State & Cognitive Load Analytics — Initial Project Foundation")
 
     st.info(
-        "This interface is the initial project scaffold. Planned analytics modules "
-        "(flow-state detection, cognitive load scoring, and productivity trends) "
-        "currently provide baseline placeholders using sample data."
+        "This Streamlit view is a lightweight skeleton displaying JSON pipeline output. "
+        "Rule-based flow-state and cognitive-load analytics are active; interactive charts "
+        "and productivity trend views are not yet implemented."
     )
 
     if config.sample_data_file.exists():

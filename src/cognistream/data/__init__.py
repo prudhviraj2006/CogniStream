@@ -2,7 +2,12 @@
 
 from cognistream.data.loader import load_activity_records, save_processed_records
 from cognistream.data.models import ActivityRecord, DatasetSummary
-from cognistream.data.preprocessor import normalize_activity_records, summarize_records
+from cognistream.data.preprocessor import (
+    normalize_activity_records,
+    partition_valid_records,
+    sortable_timestamp,
+    summarize_records,
+)
 
 __all__ = [
     "ActivityRecord",
@@ -10,5 +15,7 @@ __all__ = [
     "load_activity_records",
     "save_processed_records",
     "normalize_activity_records",
+    "partition_valid_records",
+    "sortable_timestamp",
     "summarize_records",
 ]

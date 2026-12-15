@@ -41,9 +41,10 @@ def test_baseline_analyzers_and_reporting(tmp_path: Path) -> None:
     load_res = CognitiveLoadAnalyzer(context_switch_threshold_per_hour=6).analyze(records)
     prod_res = ProductivityAnalyzer().analyze(records)
 
-    assert flow_res.status == "foundation_baseline"
+    assert flow_res.status == "rule_based"
     assert flow_res.metrics["eligible_uninterrupted_sessions"] == 1
 
+    assert load_res.status == "rule_based"
     assert load_res.metrics["total_context_switches"] == 5
     assert load_res.metrics["total_interruptions"] == 2
 

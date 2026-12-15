@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from datetime import datetime
+import math
 from typing import Any
 
 
@@ -28,12 +29,16 @@ class ActivityRecord:
         if missing:
             raise ValueError(f"Missing required activity fields: {', '.join(missing)}")
 
-        raw_ts = str(raw["timestamp"]).replace("Z", "+00:00")
+        raw_ts_value = raw["timestamp"]
+        if raw_ts_value is None or not str(raw_ts_value).strip():
+            raise ValueError("timestamp must be a non-empty ISO-8601 string")
+
+        raw_ts = str(raw_ts_value).strip().replace("Z", "+00:00")
         parsed_ts = datetime.fromisoformat(raw_ts)
 
         duration = float(raw["duration_minutes"])
-        if duration < 0:
-            raise ValueError("duration_minutes must be non-negative")
+        if not math.isfinite(duration) or duration < 0:
+            raise ValueError("duration_minutes must be a finite, non-negative number")
 
         return cls(
             session_id=str(raw["session_id"]),
