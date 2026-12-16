@@ -2,7 +2,7 @@
 
 **Developer Flow-State & Cognitive Load Analytics**
 
-> **Project Status:** Core Analytics Complete (Commit 3) — Rule-based flow-state, cognitive-load, and productivity-trend analytics are implemented and tested. Interactive Streamlit dashboard visualizations remain in progress.
+> **Project Status:** Core Analytics & Interactive Dashboard Active (Commit 4) — Rule-based flow-state, cognitive-load, productivity-trend analytics, and the interactive Streamlit + Plotly dashboard are implemented and tested.
 
 ---
 
@@ -33,9 +33,18 @@ CogniStream is designed to help developers and engineering teams understand work
 
 > **Methodology Note:** Flow-state scores, cognitive-load indicators, and productivity duration trends are transparent, rule-based descriptive metrics derived solely from `ActivityRecord` metadata (`duration_minutes`, `interruption_count`, `context_switches`, `activity_type`, `timestamp`, `developer_id`). They are **not** scientifically validated cognitive or productivity measurements.
 
-### Planned Capabilities (Not Yet Fully Implemented)
+5. **Interactive Analytics Dashboard** (`cognistream.ui.dashboard`)
+   - Streamlit web interface with sidebar controls for selecting the sample dataset or uploading custom `.json` / `.csv` activity files (displaying explicit validation errors without silently falling back to sample data).
+   - Interactive sidebar filters for UTC date range, activity types, and developers, plus configurable analyzer thresholds.
+   - Four interactive dashboard sections powered by the core analytics modules and Plotly charts:
+     - **Overview:** Total records, total working minutes, average session duration, uninterrupted focus sessions.
+     - **Flow-State Analytics:** Uninterrupted work duration, focus scores (`0–100`), focus-level categories, Plotly distribution/score charts, and per-session explanations.
+     - **Cognitive Load Analytics:** Estimated rule-based load indicators, context-switching frequency, interruption breakdowns, high-switching hourly periods, and explicit disclaimer that values are heuristic estimates rather than medical or scientifically validated measurements.
+     - **Productivity Trends:** Daily duration trends, stacked activity-type breakdowns over time, active/missing day summaries, and isolated per-developer summaries.
 
-5. **Data Visualization & Reporting** (`cognistream.reporting`, `cognistream.ui.dashboard`) — JSON report payload assembly and a minimal Streamlit skeleton exist; interactive Plotly charts, CSV/Markdown exports, and full dashboard UI are not yet implemented.
+### Planned Capabilities (Future Enhancements)
+
+- **Reporting & Exports** (`cognistream.reporting`) — JSON report assembly exists; CSV/Markdown file export commands remain planned.
 
 ---
 
@@ -95,6 +104,7 @@ CogniStream/
     ├── test_cli.py
     ├── test_cognitive_load_analytics.py
     ├── test_config.py
+    ├── test_dashboard.py
     ├── test_data_pipeline.py
     ├── test_flow_state_analytics.py
     └── test_productivity_analytics.py
@@ -133,17 +143,19 @@ Check application status:
 python -m cognistream status
 ```
 
-Run the foundation pipeline preview against the synthetic sample dataset:
+Run the pipeline preview against the synthetic sample dataset:
 
 ```powershell
 python -m cognistream preview
 ```
 
-Optional Streamlit dashboard skeleton (requires `requirements.txt`):
+Launch the interactive Streamlit analytics dashboard (requires `requirements.txt`):
 
 ```powershell
 streamlit run src/cognistream/ui/dashboard.py
 ```
+
+Inside the dashboard sidebar, you can explore the built-in sample dataset (`data/sample/sample_activity.json`), upload your own `.json` or `.csv` activity log, adjust flow/switching thresholds, and filter by UTC date range, activity type, or developer.
 
 ### 4. Run tests
 

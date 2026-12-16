@@ -1,0 +1,200 @@
+"""Tests for interactive Streamlit dashboard helpers and visualization builders."""
+
+from datetime import date, datetime, timezone
+import json
+from pathlib import Path
+
+import pytest
+
+from cognistream.data import ActivityRecord
+from cognistream.ui.dashboard import (
+    build_cognitive_interruptions_chart,
+    build_cognitive_switching_periods_chart,
+    build_flow_category_chart,
+    build_flow_session_scores_chart,
+    build_productivity_activity_breakdown_chart,
+    build_productivity_daily_trend_chart,
+    extract_overview_metrics,
+    filter_activity_records,
+    parse_uploaded_activity_file,
+    run_dashboard_analytics,
+)
+
+
+def _sample_records() -> list[ActivityRecord]:
+    return [
+        ActivityRecord(
+            session_id="s1",
+            developer_id="alice",
+            timestamp=datetime(2026, 12, 14, 9, 0, tzinfo=timezone.utc),
+            duration_minutes=50.0,
+            activity_type="deep_coding",
+            context_switches=1,
+            interruption_count=0,
+        ),
+        ActivityRecord(
+            session_id="s2",
+            developer_id="alice",
+            timestamp=datetime(2026, 12, 15, 10, 0, tzinfo=timezone.utc),
+            duration_minutes=20.0,
+            activity_type="code_review",
+            context_switches=4,
+            interruption_count=2,
+        ),
+        ActivityRecord(
+            session_id="s3",
+            developer_id="bob",
+            timestamp=datetime(2026, 12, 15, 11, 0, tzinfo=timezone.utc),
+            duration_minutes=40.0,
+            activity_type="debugging",
+            context_switches=2,
+            interruption_count=1,
+        ),
+    ]
+
+
+def test_parse_uploaded_valid_json_and_csv() -> None:
+    json_payload = json.dumps(
+        [
+            {
+                "session_id": "u1",
+                "developer_id": "dev-1",
+                "timestamp": "2026-12-15T09:00:00Z",
+                "duration_minutes": 45,
+                "activity_type": "deep_coding",
+                "context_switches": 1,
+                "interruption_count": 0,
+            }
+        ]
+    ).encode("utf-8")
+    parsed_json = parse_uploaded_activity_file("sessions.json", json_payload)
+    assert len(parsed_json) == 1
+    assert parsed_json[0].session_id == "u1"
+
+    csv_payload = (
+        "session_id,developer_id,timestamp,duration_minutes,activity_type,context_switches,interruption_count\n"
+        "c1,dev-2,2026-12-15T10:00:00Z,30,code_review,3,1\n"
+    ).encode("utf-8")
+    parsed_csv = parse_uploaded_activity_file("sessions.csv", csv_payload)
+    assert len(parsed_csv) == 1
+    assert parsed_csv[0].activity_type == "code_review"
+
+
+def test_parse_uploaded_invalid_and_empty_inputs() -> None:
+    with pytest.raises(ValueError, match="Unsupported file type"):
+        parse_uploaded_activity_file("notes.txt", b"hello")
+
+    with pytest.raises(ValueError, match="empty"):
+        parse_uploaded_activity_file("empty.json", b"")
+
+    with pytest.raises(ValueError, match="UTF-8"):
+        parse_uploaded_activity_file("bad.json", b"\xff\xfe")
+
+    with pytest.raises(ValueError, match="Invalid JSON"):
+        parse_uploaded_activity_file("broken.json", b"{not valid json")
+
+    with pytest.raises(ValueError, match="zero valid"):
+        parse_uploaded_activity_file("empty_list.json", b"[]")
+
+    with pytest.raises(ValueError, match="Missing required activity fields"):
+        parse_uploaded_activity_file(
+            "missing_fields.csv",
+            b"session_id,developer_id\ns1,dev-1\n",
+        )
+
+
+def test_filter_activity_records_by_date_type_and_developer() -> None:
+    records = _sample_records()
+
+    date_filtered = filter_activity_records(
+        records,
+        start_date=date(2026, 12, 15),
+        end_date=date(2026, 12, 15),
+    )
+    assert [r.session_id for r in date_filtered] == ["s2", "s3"]
+
+    type_filtered = filter_activity_records(records, activity_types=["deep_coding", "debugging"])
+    assert [r.session_id for r in type_filtered] == ["s1", "s3"]
+
+    dev_filtered = filter_activity_records(records, developer_ids=["alice"])
+    assert [r.session_id for r in dev_filtered] == ["s1", "s2"]
+
+    empty_filtered = filter_activity_records(records, activity_types=[])
+    assert empty_filtered == []
+
+
+def test_dashboard_analytics_overview_and_plotly_charts() -> None:
+    records = _sample_records()
+    results = run_dashboard_analytics(records, min_flow_session_minutes=25, context_switch_threshold_per_hour=6)
+
+    assert results["flow_state"].status == "rule_based"
+    assert results["cognitive_load"].status == "rule_based"
+    assert results["productivity_trends"].status == "rule_based"
+
+    overview = extract_overview_metrics(records, results["flow_state"])
+    assert overview == {
+        "total_records": 3,
+        "total_working_minutes": 110.0,
+        "average_session_duration": 36.67,
+        "uninterrupted_focus_sessions": 1,
+    }
+
+    flow_cat_fig = build_flow_category_chart(results["flow_state"].metrics)
+    flow_score_fig = build_flow_session_scores_chart(results["flow_state"].metrics)
+    int_fig = build_cognitive_interruptions_chart(results["cognitive_load"].metrics)
+    switch_fig = build_cognitive_switching_periods_chart(results["cognitive_load"].metrics)
+    daily_fig = build_productivity_daily_trend_chart(results["productivity_trends"].metrics)
+    breakdown_fig = build_productivity_activity_breakdown_chart(
+        results["productivity_trends"].metrics
+    )
+
+    assert len(flow_cat_fig.data) == 1
+    assert flow_score_fig is not None and len(flow_score_fig.data) == 1
+    assert int_fig is not None and len(int_fig.data) == 1
+    assert switch_fig is not None and len(switch_fig.data) == 1
+    assert daily_fig is not None and len(daily_fig.data) == 1
+    assert breakdown_fig is not None and len(breakdown_fig.data) == 3
+
+
+def test_dashboard_handles_empty_dataset_gracefully() -> None:
+    results = run_dashboard_analytics([])
+    overview = extract_overview_metrics([], results["flow_state"])
+
+    assert results["flow_state"].status == "insufficient_data"
+    assert results["cognitive_load"].status == "insufficient_data"
+    assert results["productivity_trends"].status == "insufficient_data"
+    assert overview == {
+        "total_records": 0,
+        "total_working_minutes": 0.0,
+        "average_session_duration": 0.0,
+        "uninterrupted_focus_sessions": 0,
+    }
+
+    assert build_flow_session_scores_chart(results["flow_state"].metrics) is None
+    assert build_cognitive_interruptions_chart(results["cognitive_load"].metrics) is None
+    assert build_cognitive_switching_periods_chart(results["cognitive_load"].metrics) is None
+    assert build_productivity_daily_trend_chart(results["productivity_trends"].metrics) is None
+    assert build_productivity_activity_breakdown_chart(results["productivity_trends"].metrics) is None
+
+
+def test_streamlit_app_renders_sample_and_upload_mode_without_errors() -> None:
+    from streamlit.testing.v1 import AppTest
+
+    dashboard_path = (
+        Path(__file__).resolve().parents[1] / "src" / "cognistream" / "ui" / "dashboard.py"
+    )
+    app = AppTest.from_file(dashboard_path, default_timeout=15)
+    app.run()
+
+    assert not app.exception
+    headers = [header.value for header in app.main.header]
+    assert "1. Overview" in headers
+    assert "2. Flow-State Analytics" in headers
+    assert "3. Cognitive Load Analytics" in headers
+    assert "4. Productivity Trends" in headers
+
+    # Switch to upload mode with no uploaded file -> should prompt for upload, not silently render sample data
+    app.sidebar.radio[0].set_value("Upload JSON / CSV").run()
+    assert not app.exception
+    assert len(app.main.header) == 0
+    assert any("Select a JSON or CSV" in info.value for info in app.info)

@@ -1,38 +1,667 @@
-"""Basic Streamlit dashboard interface skeleton for CogniStream."""
+"""Interactive Streamlit analytics dashboard for CogniStream."""
 
 from __future__ import annotations
 
+from datetime import date
+from pathlib import Path
+from typing import Any, Sequence
+
+from cognistream.analytics import (
+    AnalyticsResult,
+    CognitiveLoadAnalyzer,
+    FlowStateAnalyzer,
+    ProductivityAnalyzer,
+)
 from cognistream.config import load_config
-from cognistream.ui.cli import run_pipeline_preview
+from cognistream.data import (
+    ActivityRecord,
+    load_activity_records,
+    load_activity_records_from_text,
+    normalize_activity_records,
+    sortable_timestamp,
+    summarize_records,
+)
+
+FOCUS_LEVEL_COLORS = {
+    "Deep Flow": "#1b9e77",
+    "Moderate Focus": "#2b8cbe",
+    "Light Focus": "#fdae61",
+    "Fragmented": "#d73027",
+}
+
+
+def _get_plotly_go() -> Any:
+    """Import plotly.graph_objects lazily with a clear setup message."""
+    try:
+        import plotly.graph_objects as go
+    except ImportError as exc:
+        raise RuntimeError(
+            "Plotly is not installed. Run `pip install -r requirements.txt` to enable charts."
+        ) from exc
+    return go
+
+
+def parse_uploaded_activity_file(filename: str, raw_bytes: bytes) -> list[ActivityRecord]:
+    """Validate and parse an uploaded JSON or CSV activity file into normalized records."""
+    if not filename or not filename.strip():
+        raise ValueError("Uploaded file must have a valid filename.")
+
+    suffix = Path(filename).suffix.lower()
+    if suffix not in {".json", ".csv"}:
+        raise ValueError(
+            f"Unsupported file type '{suffix or 'unknown'}'. Please upload a .json or .csv file."
+        )
+
+    if not raw_bytes:
+        raise ValueError("Uploaded file is empty.")
+
+    try:
+        decoded = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ValueError("Uploaded file must be UTF-8 encoded text.") from exc
+
+    records = load_activity_records_from_text(decoded, suffix)
+    normalized = normalize_activity_records(records)
+    if not normalized:
+        raise ValueError("Uploaded file contains zero valid activity records.")
+    return normalized
+
+
+def filter_activity_records(
+    records: Sequence[ActivityRecord],
+    start_date: date | None = None,
+    end_date: date | None = None,
+    activity_types: Sequence[str] | None = None,
+    developer_ids: Sequence[str] | None = None,
+) -> list[ActivityRecord]:
+    """Filter activity records by UTC date range, activity types, and developer IDs."""
+    allowed_types = set(activity_types) if activity_types is not None else None
+    allowed_devs = set(developer_ids) if developer_ids is not None else None
+
+    filtered: list[ActivityRecord] = []
+    for record in records:
+        record_date = sortable_timestamp(record.timestamp).date()
+        if start_date is not None and record_date < start_date:
+            continue
+        if end_date is not None and record_date > end_date:
+            continue
+        if allowed_types is not None and record.activity_type not in allowed_types:
+            continue
+        dev_id = (record.developer_id or "").strip() or "unknown"
+        if allowed_devs is not None and dev_id not in allowed_devs:
+            continue
+        filtered.append(record)
+    return filtered
+
+
+def run_dashboard_analytics(
+    records: Sequence[ActivityRecord],
+    min_flow_session_minutes: int = 25,
+    context_switch_threshold_per_hour: int = 6,
+) -> dict[str, AnalyticsResult]:
+    """Execute the core analytics suite on the active dataset without duplicating logic."""
+    return {
+        "flow_state": FlowStateAnalyzer(
+            min_flow_session_minutes=min_flow_session_minutes
+        ).analyze(records),
+        "cognitive_load": CognitiveLoadAnalyzer(
+            context_switch_threshold_per_hour=context_switch_threshold_per_hour
+        ).analyze(records),
+        "productivity_trends": ProductivityAnalyzer().analyze(records),
+    }
+
+
+def extract_overview_metrics(
+    records: Sequence[ActivityRecord],
+    flow_result: AnalyticsResult,
+) -> dict[str, Any]:
+    """Compute top-level overview metrics from DatasetSummary and FlowStateAnalyzer."""
+    summary = summarize_records(records)
+    record_count = summary.record_count
+    avg_duration = (
+        round(summary.total_duration_minutes / record_count, 2) if record_count > 0 else 0.0
+    )
+    return {
+        "total_records": record_count,
+        "total_working_minutes": summary.total_duration_minutes,
+        "average_session_duration": avg_duration,
+        "uninterrupted_focus_sessions": int(
+            flow_result.metrics.get("eligible_uninterrupted_sessions", 0)
+        ),
+    }
+
+
+def build_flow_category_chart(flow_metrics: dict[str, Any]) -> Any:
+    """Create an interactive Plotly bar chart of session counts per focus level."""
+    go = _get_plotly_go()
+    distribution = flow_metrics.get("focus_level_distribution", {})
+    levels = list(distribution.keys())
+    counts = [distribution[level] for level in levels]
+    colors = [FOCUS_LEVEL_COLORS.get(level, "#636efa") for level in levels]
+
+    fig = go.Figure(
+        data=[
+            go.Bar(
+                x=levels,
+                y=counts,
+                marker_color=colors,
+                text=counts,
+                textposition="auto",
+                hovertemplate="Focus Level: %{x}<br>Sessions: %{y}<extra></extra>",
+            )
+        ]
+    )
+    fig.update_layout(
+        title="Sessions by Focus-Level Category",
+        xaxis_title="Focus Category",
+        yaxis_title="Session Count",
+        margin=dict(l=20, r=20, t=45, b=20),
+        height=340,
+    )
+    return fig
+
+
+def build_flow_session_scores_chart(flow_metrics: dict[str, Any]) -> Any | None:
+    """Create an interactive Plotly chart of focus scores across individual sessions."""
+    breakdown = flow_metrics.get("session_breakdown", [])
+    if not breakdown:
+        return None
+
+    go = _get_plotly_go()
+    session_ids = [item["session_id"] for item in breakdown]
+    scores = [item["focus_score"] for item in breakdown]
+    colors = [FOCUS_LEVEL_COLORS.get(item["focus_level"], "#636efa") for item in breakdown]
+    custom_data = [
+        [
+            item["focus_level"],
+            item["activity_type"],
+            item["duration_minutes"],
+            item["interruption_count"],
+            item["context_switches"],
+        ]
+        for item in breakdown
+    ]
+
+    fig = go.Figure(
+        data=[
+            go.Bar(
+                x=session_ids,
+                y=scores,
+                marker_color=colors,
+                customdata=custom_data,
+                hovertemplate=(
+                    "Session: %{x}<br>"
+                    "Score: %{y:.1f}/100 (%{customdata[0]})<br>"
+                    "Activity: %{customdata[1]}<br>"
+                    "Duration: %{customdata[2]:.1f} min<br>"
+                    "Interruptions: %{customdata[3]} | Switches: %{customdata[4]}"
+                    "<extra></extra>"
+                ),
+            )
+        ]
+    )
+    fig.update_layout(
+        title="Focus-Session Scores (Rule-Based 0–100)",
+        xaxis_title="Session ID",
+        yaxis_title="Focus Score",
+        yaxis=dict(range=[0, 105]),
+        margin=dict(l=20, r=20, t=45, b=20),
+        height=340,
+    )
+    return fig
+
+
+def build_cognitive_interruptions_chart(load_metrics: dict[str, Any]) -> Any | None:
+    """Create a Plotly bar chart showing interruptions grouped by activity type."""
+    by_type = load_metrics.get("interruptions_by_activity_type", {})
+    if not by_type:
+        return None
+
+    go = _get_plotly_go()
+    activities = list(by_type.keys())
+    counts = [by_type[act] for act in activities]
+
+    fig = go.Figure(
+        data=[
+            go.Bar(
+                x=activities,
+                y=counts,
+                marker_color="#e6550d",
+                text=counts,
+                textposition="auto",
+                hovertemplate="Activity: %{x}<br>Interruptions: %{y}<extra></extra>",
+            )
+        ]
+    )
+    fig.update_layout(
+        title="Interruptions by Activity Type",
+        xaxis_title="Activity Type",
+        yaxis_title="Total Interruptions",
+        margin=dict(l=20, r=20, t=45, b=20),
+        height=340,
+    )
+    return fig
+
+
+def build_cognitive_switching_periods_chart(load_metrics: dict[str, Any]) -> Any | None:
+    """Create a Plotly bar chart for hourly windows with frequent context switching."""
+    periods = load_metrics.get("high_switching_periods", [])
+    if not periods:
+        return None
+
+    go = _get_plotly_go()
+    windows = [item["window_start"] for item in periods]
+    rates = [item["switches_per_hour"] for item in periods]
+    threshold = load_metrics.get("threshold_per_hour", 6)
+
+    fig = go.Figure(
+        data=[
+            go.Bar(
+                x=windows,
+                y=rates,
+                name="Switches / Hour",
+                marker_color="#756bb1",
+                hovertemplate="UTC Hour: %{x}<br>Rate: %{y:.2f} switches/hr<extra></extra>",
+            )
+        ]
+    )
+    fig.add_hline(
+        y=threshold,
+        line_dash="dash",
+        line_color="#d73027",
+        annotation_text=f"Threshold ({threshold}/hr)",
+    )
+    fig.update_layout(
+        title="High Context-Switching Hourly Periods",
+        xaxis_title="UTC Hour Window",
+        yaxis_title="Context Switches / Hour",
+        margin=dict(l=20, r=20, t=45, b=20),
+        height=340,
+    )
+    return fig
+
+
+def build_productivity_daily_trend_chart(prod_metrics: dict[str, Any]) -> Any | None:
+    """Create an interactive Plotly trend chart of daily working minutes over time."""
+    daily_summaries = prod_metrics.get("daily_summaries", [])
+    if not daily_summaries:
+        return None
+
+    go = _get_plotly_go()
+    dates = [entry["date"] for entry in daily_summaries]
+    minutes = [entry["total_minutes"] for entry in daily_summaries]
+    sessions = [entry["session_count"] for entry in daily_summaries]
+    avg_minutes = prod_metrics.get("average_daily_minutes", 0.0)
+
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scatter(
+            x=dates,
+            y=minutes,
+            mode="lines+markers",
+            name="Daily Minutes",
+            line=dict(color="#1f77b4", width=3),
+            marker=dict(size=8),
+            customdata=sessions,
+            hovertemplate=(
+                "Date: %{x}<br>Duration: %{y:.1f} min<br>Sessions: %{customdata}<extra></extra>"
+            ),
+        )
+    )
+    fig.add_hline(
+        y=avg_minutes,
+        line_dash="dot",
+        line_color="#2ca02c",
+        annotation_text=f"Daily Avg ({avg_minutes:.1f} min)",
+    )
+    fig.update_layout(
+        title="Daily Activity Duration Trend",
+        xaxis_title="Date (UTC)",
+        yaxis_title="Working Minutes",
+        margin=dict(l=20, r=20, t=45, b=20),
+        height=350,
+    )
+    return fig
+
+
+def build_productivity_activity_breakdown_chart(prod_metrics: dict[str, Any]) -> Any | None:
+    """Create a stacked daily Plotly bar chart grouped by activity type."""
+    by_date_and_type = prod_metrics.get("minutes_by_date_and_type", {})
+    by_type = prod_metrics.get("minutes_by_activity_type", {})
+    if not by_date_and_type or not by_type:
+        return None
+
+    go = _get_plotly_go()
+    dates = sorted(by_date_and_type.keys())
+    activities = sorted(by_type.keys())
+
+    fig = go.Figure()
+    for activity in activities:
+        values = [by_date_and_type[d].get(activity, 0.0) for d in dates]
+        fig.add_trace(
+            go.Bar(
+                x=dates,
+                y=values,
+                name=activity,
+                hovertemplate=f"Date: %{{x}}<br>{activity}: %{{y:.1f}} min<extra></extra>",
+            )
+        )
+
+    fig.update_layout(
+        barmode="stack",
+        title="Activity Breakdown by Date and Type",
+        xaxis_title="Date (UTC)",
+        yaxis_title="Minutes",
+        margin=dict(l=20, r=20, t=45, b=20),
+        height=350,
+    )
+    return fig
+
+
+def _render_sidebar_inputs(
+    config: Any,
+    st: Any,
+) -> tuple[list[ActivityRecord] | None, str | None, str, int, int]:
+    """Render sidebar controls for data input and threshold configuration."""
+    st.sidebar.header("Data Input & Settings")
+    source_mode = st.sidebar.radio(
+        "Data Source",
+        options=("Sample Dataset", "Upload JSON / CSV"),
+        index=0,
+    )
+
+    records: list[ActivityRecord] | None = None
+    error_message: str | None = None
+    source_label = "Sample Dataset"
+
+    if source_mode == "Sample Dataset":
+        if not config.sample_data_file.exists():
+            error_message = f"Sample dataset not found at {config.sample_data_file}."
+        else:
+            try:
+                records = normalize_activity_records(load_activity_records(config.sample_data_file))
+                source_label = f"Sample Dataset ({config.sample_data_file.name})"
+            except (OSError, ValueError) as exc:
+                error_message = f"Failed to load sample dataset: {exc}"
+    else:
+        uploaded_file = st.sidebar.file_uploader(
+            "Upload Activity File (.json or .csv)",
+            type=["json", "csv"],
+            help=(
+                "Required fields: session_id, developer_id, timestamp (ISO-8601), "
+                "duration_minutes, activity_type."
+            ),
+        )
+        if uploaded_file is None:
+            source_label = "Upload JSON / CSV (awaiting file)"
+        else:
+            source_label = f"Uploaded File ({uploaded_file.name})"
+            try:
+                records = parse_uploaded_activity_file(
+                    uploaded_file.name, uploaded_file.getvalue()
+                )
+            except ValueError as exc:
+                error_message = str(exc)
+
+    st.sidebar.subheader("Analyzer Thresholds")
+    min_flow_minutes = int(
+        st.sidebar.slider(
+            "Min Flow Session (minutes)",
+            min_value=10,
+            max_value=90,
+            value=int(config.analytics.min_flow_session_minutes),
+            step=5,
+        )
+    )
+    switch_threshold = int(
+        st.sidebar.slider(
+            "Context-Switch Threshold (/hour)",
+            min_value=1,
+            max_value=20,
+            value=int(config.analytics.context_switch_threshold_per_hour),
+            step=1,
+        )
+    )
+    return records, error_message, source_label, min_flow_minutes, switch_threshold
+
+
+def _apply_sidebar_filters(
+    records: Sequence[ActivityRecord],
+    st: Any,
+) -> list[ActivityRecord]:
+    """Render sidebar date, activity-type, and developer filters and return filtered records."""
+    st.sidebar.subheader("Filters")
+    if not records:
+        return []
+
+    dates = sorted({sortable_timestamp(r.timestamp).date() for r in records})
+    min_date, max_date = dates[0], dates[-1]
+    selected_dates = st.sidebar.date_input(
+        "Date Range (UTC)",
+        value=(min_date, max_date),
+        min_value=min_date,
+        max_value=max_date,
+    )
+    if isinstance(selected_dates, tuple) and len(selected_dates) == 2:
+        start_date, end_date = selected_dates[0], selected_dates[1]
+    else:
+        start_date = end_date = selected_dates
+
+    available_types = sorted({r.activity_type for r in records})
+    selected_types = st.sidebar.multiselect(
+        "Activity Types",
+        options=available_types,
+        default=available_types,
+    )
+
+    available_devs = sorted({(r.developer_id or "").strip() or "unknown" for r in records})
+    selected_devs = st.sidebar.multiselect(
+        "Developers",
+        options=available_devs,
+        default=available_devs,
+    )
+
+    return filter_activity_records(
+        records,
+        start_date=start_date,
+        end_date=end_date,
+        activity_types=selected_types,
+        developer_ids=selected_devs,
+    )
 
 
 def render_dashboard() -> None:
-    """Render the initial CogniStream dashboard skeleton in Streamlit."""
+    """Render the interactive CogniStream analytics dashboard in Streamlit."""
     try:
         import streamlit as st
     except ImportError as exc:
         raise RuntimeError(
-            "Streamlit is not installed. Install optional analytics dependencies "
+            "Streamlit is not installed. Install analytics dependencies "
             "(`pip install -r requirements.txt`) to launch the web dashboard."
         ) from exc
 
     config = load_config()
-    st.set_page_config(page_title=f"{config.app_name} — Foundation", layout="wide")
-    st.title(f"{config.app_name} (v{config.version})")
-    st.caption("Developer Flow-State & Cognitive Load Analytics — Initial Project Foundation")
-
-    st.info(
-        "This Streamlit view is a lightweight skeleton displaying JSON pipeline output. "
-        "Rule-based flow-state and cognitive-load analytics are active; interactive charts "
-        "and productivity trend views are not yet implemented."
+    st.set_page_config(
+        page_title=f"{config.app_name} — Analytics Dashboard",
+        layout="wide",
     )
 
-    if config.sample_data_file.exists():
-        preview = run_pipeline_preview(config)
-        st.subheader("Sample Pipeline Output")
-        st.json(preview)
-    else:
-        st.warning(f"Sample dataset not found at {config.sample_data_file}")
+    st.title(f"{config.app_name} — Developer Analytics Dashboard")
+    st.caption(
+        f"v{config.version} | Rule-based Flow-State, Cognitive-Load & Productivity Trend Analytics"
+    )
+
+    records, load_error, source_label, min_flow_minutes, switch_threshold = _render_sidebar_inputs(
+        config, st
+    )
+
+    # Data Input Status Section
+    with st.expander(f"Data Input & Validation ({source_label})", expanded=bool(load_error)):
+        st.markdown(
+            "Upload `.json` (array of objects) or `.csv` activity logs with required columns: "
+            "`session_id`, `developer_id`, `timestamp` (ISO-8601), `duration_minutes`, and "
+            "`activity_type` (optional: `context_switches`, `interruption_count`, `notes`)."
+        )
+        if load_error:
+            st.error(f"Validation Error: {load_error}")
+            st.stop()
+        if records is None:
+            st.info("Select a JSON or CSV activity file in the sidebar to begin analysis.")
+            st.stop()
+        st.success(f"Loaded {len(records)} valid normalized record(s) from {source_label}.")
+
+    filtered_records = _apply_sidebar_filters(records, st)
+    if not filtered_records:
+        st.warning(
+            "No activity records match the current filters (or the dataset is empty). "
+            "Adjust the date range, activity-type, or developer filters in the sidebar."
+        )
+        st.stop()
+
+    results = run_dashboard_analytics(
+        filtered_records,
+        min_flow_session_minutes=min_flow_minutes,
+        context_switch_threshold_per_hour=switch_threshold,
+    )
+    flow_res = results["flow_state"]
+    load_res = results["cognitive_load"]
+    prod_res = results["productivity_trends"]
+
+    # 1. Overview
+    st.header("1. Overview")
+    overview = extract_overview_metrics(filtered_records, flow_res)
+    col1, col2, col3, col4 = st.columns(4)
+    col1.metric("Total Activity Records", overview["total_records"])
+    col2.metric("Total Working Minutes", f"{overview['total_working_minutes']:.1f} min")
+    col3.metric("Average Session Duration", f"{overview['average_session_duration']:.1f} min")
+    col4.metric("Uninterrupted Focus Sessions", overview["uninterrupted_focus_sessions"])
+
+    st.divider()
+
+    # 2. Flow-State Analytics
+    st.header("2. Flow-State Analytics")
+    flow_m = flow_res.metrics
+    st.caption(
+        "Identifies uninterrupted sessions meeting the minimum duration threshold and assigns "
+        "transparent rule-based focus scores."
+    )
+    fcol1, fcol2, fcol3, fcol4 = st.columns(4)
+    fcol1.metric(
+        "Uninterrupted Work Duration",
+        f"{flow_m['uninterrupted_duration_minutes']:.1f} min",
+        f"{flow_m['uninterrupted_time_ratio'] * 100:.0f}% of total time",
+    )
+    fcol2.metric("Average Focus Score", f"{flow_m['average_focus_score']:.1f} / 100")
+    fcol3.metric("Overall Focus Level", str(flow_m["overall_focus_level"]))
+    fcol4.metric("Longest Uninterrupted", f"{flow_m['longest_uninterrupted_minutes']:.1f} min")
+
+    chart_left, chart_right = st.columns(2)
+    with chart_left:
+        st.plotly_chart(build_flow_category_chart(flow_m), width="stretch")
+    with chart_right:
+        scores_fig = build_flow_session_scores_chart(flow_m)
+        if scores_fig is not None:
+            st.plotly_chart(scores_fig, width="stretch")
+
+    with st.expander("Session Focus Breakdown & Explanations"):
+        st.dataframe(flow_m["session_breakdown"], width="stretch", hide_index=True)
+
+    st.divider()
+
+    # 3. Cognitive Load Analytics
+    st.header("3. Cognitive Load Analytics")
+    load_m = load_res.metrics
+    st.info(
+        "Note: Cognitive load indicators below are rule-based heuristic estimates derived from "
+        "activity metadata (context switches, interruptions, and session durations). They are "
+        "**not** medical or scientifically validated cognitive measurements."
+    )
+    ccol1, ccol2, ccol3, ccol4 = st.columns(4)
+    score_display = (
+        f"{load_m['estimated_load_score']:.1f} / 100"
+        if load_m["estimated_load_score"] is not None
+        else "N/A"
+    )
+    ccol1.metric("Estimated Load Indicator", str(load_m["estimated_load_level"]), score_display)
+    ccol2.metric("Context-Switch Frequency", f"{load_m['context_switches_per_hour']:.2f} / hr")
+    ccol3.metric(
+        "Interruptions",
+        f"{load_m['total_interruptions']} total",
+        f"{load_m['interruptions_per_hour']:.2f} / hr",
+    )
+    ccol4.metric(
+        "Workload Fragmentation",
+        str(load_m["fragmentation_level"]),
+        f"Index: {load_m['fragmentation_index']:.2f}",
+    )
+
+    st.write(load_m["indicator_explanation"])
+
+    lcol1, lcol2 = st.columns(2)
+    with lcol1:
+        int_fig = build_cognitive_interruptions_chart(load_m)
+        if int_fig is not None:
+            st.plotly_chart(int_fig, width="stretch")
+    with lcol2:
+        sw_fig = build_cognitive_switching_periods_chart(load_m)
+        if sw_fig is not None:
+            st.plotly_chart(sw_fig, width="stretch")
+        else:
+            st.success(
+                f"No hourly windows exceeded the {load_m['threshold_per_hour']} switches/hr threshold."
+            )
+
+    if load_m["peak_interruption_session"] is not None:
+        peak = load_m["peak_interruption_session"]
+        st.caption(
+            f"Peak interruption session: `{peak['session_id']}` ({peak['activity_type']}) "
+            f"with {peak['interruption_count']} interruption(s)."
+        )
+
+    st.divider()
+
+    # 4. Productivity Trends
+    st.header("4. Productivity Trends")
+    prod_m = prod_res.metrics
+    pcol1, pcol2, pcol3, pcol4 = st.columns(4)
+    pcol1.metric("Active Days", prod_m["active_days"], f"{prod_m['missing_days_count']} gap day(s)")
+    pcol2.metric("Average Daily Duration", f"{prod_m['average_daily_minutes']:.1f} min")
+    most_active = prod_m["most_active_day"]
+    pcol3.metric(
+        "Most Active Day",
+        most_active["date"] if most_active else "N/A",
+        f"{most_active['total_minutes']:.1f} min" if most_active else None,
+    )
+    pcol4.metric("Duration Trend", str(prod_m["trend_direction"]).replace("_", " ").title())
+
+    tcol1, tcol2 = st.columns(2)
+    with tcol1:
+        daily_fig = build_productivity_daily_trend_chart(prod_m)
+        if daily_fig is not None:
+            st.plotly_chart(daily_fig, width="stretch")
+    with tcol2:
+        breakdown_fig = build_productivity_activity_breakdown_chart(prod_m)
+        if breakdown_fig is not None:
+            st.plotly_chart(breakdown_fig, width="stretch")
+
+    if prod_m["developer_count"] > 1:
+        st.subheader("Per-Developer Summary (Isolated)")
+        dev_rows = [
+            {
+                "developer_id": dev_id,
+                "records": summary["record_count"],
+                "total_minutes": summary["total_minutes"],
+                "active_days": summary["active_days"],
+                "average_daily_minutes": summary["average_daily_minutes"],
+                "most_active_day": summary["most_active_day"]["date"],
+                "trend_direction": summary["trend_direction"],
+            }
+            for dev_id, summary in prod_m["developer_summaries"].items()
+        ]
+        st.dataframe(dev_rows, width="stretch", hide_index=True)
+
+    if prod_m["missing_dates"]:
+        st.caption(f"Days with no recorded activity in span: {', '.join(prod_m['missing_dates'])}")
 
 
 if __name__ == "__main__":
