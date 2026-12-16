@@ -48,6 +48,7 @@ def test_baseline_analyzers_and_reporting(tmp_path: Path) -> None:
     assert load_res.metrics["total_context_switches"] == 5
     assert load_res.metrics["total_interruptions"] == 2
 
+    assert prod_res.status == "rule_based"
     assert prod_res.metrics["total_minutes"] == 65.0
     assert prod_res.metrics["minutes_by_activity_type"] == {
         "code_review": 20.0,

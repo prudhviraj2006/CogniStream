@@ -2,7 +2,7 @@
 
 **Developer Flow-State & Cognitive Load Analytics**
 
-> **Project Status:** Core Analytics Implemented (Commit 2) — Rule-based flow-state and cognitive-load analytics are implemented and tested. Longitudinal productivity trends and interactive dashboard visualizations remain planned capabilities.
+> **Project Status:** Core Analytics Complete (Commit 3) — Rule-based flow-state, cognitive-load, and productivity-trend analytics are implemented and tested. Interactive Streamlit dashboard visualizations remain in progress.
 
 ---
 
@@ -26,12 +26,15 @@ CogniStream is designed to help developers and engineering teams understand work
    - Measures workload fragmentation via short-session ratio, switching/interruption pressure, and a bounded `fragmentation_index` (`0.0–1.0`, `Low` / `Moderate` / `High`).
    - Detects individual high-switching sessions and hourly UTC windows (`high_switching_periods`) meeting or exceeding `context_switch_threshold_per_hour`.
    - Outputs an estimated `0–100` cognitive-load indicator (`Low` / `Moderate` / `High` / `Insufficient Data`) with plain-language explanations and explicit `low_sample_confidence` / `is_estimated_indicator` flags.
+4. **Productivity Trend Analysis** (`cognistream.analytics.productivity.ProductivityAnalyzer`)
+   - Aggregates total working duration (`total_minutes`, `total_hours`), daily productivity summaries (`daily_summaries`), and activity-type durations grouped by date (`minutes_by_date_and_type`).
+   - Computes average daily activity duration across active days, identifies `most_active_day`, detects missing calendar days (`missing_dates`, `missing_days_count`), and summarizes descriptive duration direction (`increasing`, `decreasing`, `stable`, or `insufficient_data`).
+   - Isolates multi-developer datasets via independent `developer_summaries` without mixing individual developer records.
 
-> **Methodology Note:** Flow-state scores and cognitive-load indicators are transparent, rule-based heuristic estimates derived solely from `ActivityRecord` metadata (`duration_minutes`, `interruption_count`, `context_switches`, `activity_type`, `timestamp`). They are **not** scientifically validated cognitive measurements.
+> **Methodology Note:** Flow-state scores, cognitive-load indicators, and productivity duration trends are transparent, rule-based descriptive metrics derived solely from `ActivityRecord` metadata (`duration_minutes`, `interruption_count`, `context_switches`, `activity_type`, `timestamp`, `developer_id`). They are **not** scientifically validated cognitive or productivity measurements.
 
 ### Planned Capabilities (Not Yet Fully Implemented)
 
-4. **Productivity Trend Analysis** (`cognistream.analytics.productivity`) — Currently provides baseline duration aggregation by activity type; longitudinal time-series trend modeling is planned.
 5. **Data Visualization & Reporting** (`cognistream.reporting`, `cognistream.ui.dashboard`) — JSON report payload assembly and a minimal Streamlit skeleton exist; interactive Plotly charts, CSV/Markdown exports, and full dashboard UI are not yet implemented.
 
 ---
@@ -93,7 +96,8 @@ CogniStream/
     ├── test_cognitive_load_analytics.py
     ├── test_config.py
     ├── test_data_pipeline.py
-    └── test_flow_state_analytics.py
+    ├── test_flow_state_analytics.py
+    └── test_productivity_analytics.py
 ```
 
 ---
