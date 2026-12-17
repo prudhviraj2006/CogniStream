@@ -1,15 +1,23 @@
-"""Report assembly and export helpers (initial foundation)."""
+"""Report assembly and export helpers (JSON, CSV, and Markdown)."""
 
 from __future__ import annotations
 
-import json
+import csv
 from dataclasses import asdict
 from datetime import datetime, timezone
+import io
+import json
 from pathlib import Path
-from typing import Sequence
+from typing import Any, Mapping, Sequence
 
 from cognistream.analytics.base import AnalyticsResult
 from cognistream.data.models import DatasetSummary
+
+METHODOLOGY_NOTE = (
+    "All CogniStream flow-state scores, cognitive-load indicators, and productivity "
+    "trend metrics are transparent, rule-based estimates derived from ActivityRecord "
+    "metadata. They are not medical or scientifically validated cognitive measurements."
+)
 
 
 def build_report_payload(
@@ -22,11 +30,284 @@ def build_report_payload(
         "stage": "initial_foundation",
         "dataset_summary": asdict(summary),
         "analytics_results": [asdict(result) for result in results],
+        "methodology_note": METHODOLOGY_NOTE,
     }
 
 
-def export_report_json(payload: dict[str, object], target_path: Path) -> Path:
+def format_report_json(payload: Mapping[str, Any]) -> str:
+    """Serialize a report payload as formatted JSON text."""
+    return json.dumps(payload, indent=2)
+
+
+def export_report_json(payload: Mapping[str, Any], target_path: Path) -> Path:
     """Write a report payload to disk as formatted JSON."""
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    target_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    target_path.write_text(format_report_json(payload), encoding="utf-8")
+    return target_path
+
+
+def _stringify_cell(value: Any) -> str:
+    """Convert scalar or nested values into clean CSV-safe strings."""
+    if value is None:
+        return ""
+    if isinstance(value, (list, tuple, dict)):
+        return json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
+def _flatten_metrics(
+    prefix: str,
+    mapping: Mapping[str, Any],
+    rows: list[tuple[str, str, str, str]],
+    notes: str = "",
+) -> None:
+    """Append flattened metric rows for CSV export while preserving nested structures safely."""
+    for key, val in mapping.items():
+        metric_name = f"{prefix}.{key}" if prefix else str(key)
+        if isinstance(val, Mapping) and val:
+            _flatten_metrics(metric_name, val, rows, notes="")
+        elif isinstance(val, Mapping):
+            rows.append((prefix or "metrics", metric_name, "{}", notes))
+        else:
+            rows.append((prefix or "metrics", metric_name, _stringify_cell(val), notes))
+
+
+def format_report_csv(payload: Mapping[str, Any]) -> str:
+    """Format dataset summaries and analytics metrics as a structured CSV string."""
+    output = io.StringIO(newline="")
+    writer = csv.writer(output, lineterminator="\n")
+    writer.writerow(["section", "metric", "value", "notes"])
+
+    generated_at = _stringify_cell(payload.get("generated_at"))
+    writer.writerow(["metadata", "generated_at", generated_at, ""])
+    writer.writerow(["metadata", "stage", _stringify_cell(payload.get("stage")), ""])
+    writer.writerow(
+        [
+            "methodology",
+            "rule_based_estimates_disclaimer",
+            _stringify_cell(payload.get("methodology_note") or METHODOLOGY_NOTE),
+            "",
+        ]
+    )
+
+    summary = payload.get("dataset_summary")
+    rows: list[tuple[str, str, str, str]] = []
+    if isinstance(summary, Mapping):
+        rows.append(("dataset_summary", "record_count", _stringify_cell(summary.get("record_count", 0)), ""))
+        rows.append(
+            (
+                "dataset_summary",
+                "total_duration_minutes",
+                _stringify_cell(summary.get("total_duration_minutes", 0.0)),
+                "",
+            )
+        )
+        activity_types = summary.get("activity_types") or []
+        rows.append(
+            (
+                "dataset_summary",
+                "activity_types",
+                ", ".join(str(item) for item in activity_types),
+                "",
+            )
+        )
+    else:
+        rows.append(("dataset_summary", "record_count", "0", "Dataset summary unavailable"))
+
+    results = payload.get("analytics_results")
+    if isinstance(results, Sequence) and not isinstance(results, (str, bytes)) and results:
+        for entry in results:
+            if not isinstance(entry, Mapping):
+                continue
+            analyzer_name = str(entry.get("analyzer") or "unknown_analyzer")
+            status = _stringify_cell(entry.get("status"))
+            record_count = _stringify_cell(entry.get("record_count", 0))
+            analyzer_notes = _stringify_cell(entry.get("notes"))
+
+            rows.append((analyzer_name, "status", status, analyzer_notes))
+            rows.append((analyzer_name, "record_count", record_count, ""))
+
+            metrics = entry.get("metrics")
+            if isinstance(metrics, Mapping) and metrics:
+                _flatten_metrics(analyzer_name, metrics, rows)
+    else:
+        rows.append(("analytics_results", "status", "empty", "No analytics results available"))
+
+    for row in rows:
+        writer.writerow(row)
+    return output.getvalue()
+
+
+def export_report_csv(payload: Mapping[str, Any], target_path: Path) -> Path:
+    """Write a report payload to disk as a UTF-8 CSV file."""
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    target_path.write_text(format_report_csv(payload), encoding="utf-8", newline="")
+    return target_path
+
+
+def _md_escape(value: Any) -> str:
+    """Escape Markdown table delimiters and line breaks safely."""
+    if value is None:
+        return "N/A"
+    text = str(value)
+    return text.replace("|", "\\|").replace("\r\n", " ").replace("\n", " ")
+
+
+def _find_analyzer(payload: Mapping[str, Any], name: str) -> Mapping[str, Any] | None:
+    """Locate an analyzer result dictionary by analyzer name."""
+    results = payload.get("analytics_results")
+    if not isinstance(results, Sequence) or isinstance(results, (str, bytes)):
+        return None
+    for entry in results:
+        if isinstance(entry, Mapping) and entry.get("analyzer") == name:
+            return entry
+    return None
+
+
+def format_report_markdown(payload: Mapping[str, Any]) -> str:
+    """Generate a readable Markdown analytics report from a report payload."""
+    generated_at = payload.get("generated_at") or "N/A"
+    summary = payload.get("dataset_summary")
+    summary_map = summary if isinstance(summary, Mapping) else {}
+    record_count = summary_map.get("record_count", 0)
+    total_duration = summary_map.get("total_duration_minutes", 0.0)
+    activity_types = summary_map.get("activity_types") or []
+    activity_display = ", ".join(_md_escape(item) for item in activity_types) if activity_types else "None"
+
+    lines: list[str] = [
+        "# CogniStream Analytics Report",
+        "",
+        f"**Generated At:** `{_md_escape(generated_at)}`",
+        "",
+        "## Dataset Summary",
+        "",
+        f"- **Record Count:** {record_count}",
+        f"- **Total Working Duration:** {total_duration} minutes",
+        f"- **Activity Types:** {activity_display}",
+        "",
+    ]
+
+    # Flow-State Section
+    lines.extend(["## Flow-State Analytics", ""])
+    flow = _find_analyzer(payload, "flow_state")
+    if flow is None:
+        lines.append("_No flow-state analytics results available._")
+    else:
+        fm = flow.get("metrics") if isinstance(flow.get("metrics"), Mapping) else {}
+        lines.extend(
+            [
+                f"- **Status:** `{_md_escape(flow.get('status', 'unknown'))}`",
+                f"- **Eligible Uninterrupted Sessions:** {fm.get('eligible_uninterrupted_sessions', 0)}",
+                f"- **Uninterrupted Duration:** {fm.get('uninterrupted_duration_minutes', 0.0)} min",
+                f"- **Average Focus Score:** {fm.get('average_focus_score', 0.0)} / 100",
+                f"- **Overall Focus Level:** {_md_escape(fm.get('overall_focus_level', 'N/A'))}",
+            ]
+        )
+        dist = fm.get("focus_level_distribution")
+        if isinstance(dist, Mapping) and dist:
+            dist_str = ", ".join(f"{_md_escape(k)}: {v}" for k, v in dist.items())
+            lines.append(f"- **Focus Level Distribution:** {dist_str}")
+        breakdown = fm.get("session_breakdown")
+        if isinstance(breakdown, Sequence) and not isinstance(breakdown, (str, bytes)) and breakdown:
+            lines.extend(
+                [
+                    "",
+                    "| Session ID | Activity | Duration (min) | Score | Focus Level |",
+                    "| --- | --- | ---: | ---: | --- |",
+                ]
+            )
+            for item in breakdown:
+                if not isinstance(item, Mapping):
+                    continue
+                lines.append(
+                    f"| {_md_escape(item.get('session_id'))} | "
+                    f"{_md_escape(item.get('activity_type'))} | "
+                    f"{item.get('duration_minutes', 0.0)} | "
+                    f"{item.get('focus_score', 0.0)} | "
+                    f"{_md_escape(item.get('focus_level'))} |"
+                )
+    lines.append("")
+
+    # Cognitive-Load Section
+    lines.extend(["## Cognitive Load Analytics", ""])
+    load = _find_analyzer(payload, "cognitive_load")
+    if load is None:
+        lines.append("_No cognitive-load analytics results available._")
+    else:
+        lm = load.get("metrics") if isinstance(load.get("metrics"), Mapping) else {}
+        score_val = lm.get("estimated_load_score")
+        score_text = f"{score_val} / 100" if score_val is not None else "N/A"
+        lines.extend(
+            [
+                f"- **Status:** `{_md_escape(load.get('status', 'unknown'))}`",
+                f"- **Estimated Load Indicator:** {_md_escape(lm.get('estimated_load_level', 'N/A'))} ({score_text})",
+                f"- **Context-Switching Frequency:** {lm.get('context_switches_per_hour', 0.0)} / hr (total: {lm.get('total_context_switches', 0)})",
+                f"- **Interruptions:** {lm.get('total_interruptions', 0)} total ({lm.get('interruptions_per_hour', 0.0)} / hr)",
+                f"- **Workload Fragmentation:** {_md_escape(lm.get('fragmentation_level', 'N/A'))} (index: {lm.get('fragmentation_index', 0.0)})",
+                f"- **High-Switching Hourly Periods:** {len(lm.get('high_switching_periods') or [])}",
+            ]
+        )
+        if lm.get("indicator_explanation"):
+            lines.append(f"- **Summary:** {_md_escape(lm['indicator_explanation'])}")
+    lines.append("")
+
+    # Productivity Trends Section
+    lines.extend(["## Productivity Trends", ""])
+    prod = _find_analyzer(payload, "productivity_trends")
+    if prod is None:
+        lines.append("_No productivity trend results available._")
+    else:
+        pm = prod.get("metrics") if isinstance(prod.get("metrics"), Mapping) else {}
+        most_active = pm.get("most_active_day")
+        most_active_text = (
+            f"{_md_escape(most_active.get('date'))} ({most_active.get('total_minutes')} min)"
+            if isinstance(most_active, Mapping)
+            else "N/A"
+        )
+        lines.extend(
+            [
+                f"- **Status:** `{_md_escape(prod.get('status', 'unknown'))}`",
+                f"- **Total Working Duration:** {pm.get('total_minutes', 0.0)} min ({pm.get('total_hours', 0.0)} hr)",
+                f"- **Active Days:** {pm.get('active_days', 0)} (gap days: {pm.get('missing_days_count', 0)})",
+                f"- **Average Daily Duration:** {pm.get('average_daily_minutes', 0.0)} min",
+                f"- **Most Active Day:** {most_active_text}",
+                f"- **Duration Trend Direction:** {_md_escape(pm.get('trend_direction', 'N/A'))}",
+            ]
+        )
+        daily = pm.get("daily_summaries")
+        if isinstance(daily, Sequence) and not isinstance(daily, (str, bytes)) and daily:
+            lines.extend(
+                [
+                    "",
+                    "| Date | Total Minutes | Sessions |",
+                    "| --- | ---: | ---: |",
+                ]
+            )
+            for day in daily:
+                if not isinstance(day, Mapping):
+                    continue
+                lines.append(
+                    f"| {_md_escape(day.get('date'))} | "
+                    f"{day.get('total_minutes', 0.0)} | "
+                    f"{day.get('session_count', 0)} |"
+                )
+    lines.append("")
+
+    # Methodology Section
+    note = payload.get("methodology_note") or METHODOLOGY_NOTE
+    lines.extend(
+        [
+            "## Methodology & Limitations",
+            "",
+            _md_escape(note),
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
+
+def export_report_markdown(payload: Mapping[str, Any], target_path: Path) -> Path:
+    """Write a formatted Markdown report to disk."""
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    target_path.write_text(format_report_markdown(payload), encoding="utf-8")
     return target_path
