@@ -10,6 +10,7 @@ from cognistream.data import ActivityRecord
 from cognistream.ui.dashboard import (
     build_cognitive_interruptions_chart,
     build_cognitive_switching_periods_chart,
+    build_dashboard_report_downloads,
     build_flow_category_chart,
     build_flow_session_scores_chart,
     build_productivity_activity_breakdown_chart,
@@ -192,9 +193,43 @@ def test_streamlit_app_renders_sample_and_upload_mode_without_errors() -> None:
     assert "2. Flow-State Analytics" in headers
     assert "3. Cognitive Load Analytics" in headers
     assert "4. Productivity Trends" in headers
+    assert "5. Report & Export" in headers
+    download_labels = [btn.label for btn in app.button] + [
+        getattr(el, "label", "") for el in getattr(app, "get", lambda *_: [])("download_button")
+    ]
+    # Verify download buttons exist in the rendered app tree (element type download_button)
+    dl_buttons = app.get("download_button")
+    assert len(dl_buttons) == 3
+
+    # Clear all activity types -> shows empty-filter warning and export guidance without crashing
+    app.sidebar.multiselect[0].set_value([]).run()
+    assert not app.exception
+    assert len(app.get("download_button")) == 0
+    assert any("No valid filtered activity records" in info.value for info in app.info)
 
     # Switch to upload mode with no uploaded file -> should prompt for upload, not silently render sample data
     app.sidebar.radio[0].set_value("Upload JSON / CSV").run()
     assert not app.exception
     assert len(app.main.header) == 0
     assert any("Select a JSON or CSV" in info.value for info in app.info)
+
+
+def test_dashboard_report_downloads_respect_filters_and_empty_data() -> None:
+    records = _sample_records()
+    filtered = filter_activity_records(records, developer_ids=["alice"])
+    results = run_dashboard_analytics(filtered)
+
+    downloads = build_dashboard_report_downloads(filtered, results)
+    parsed_json = json.loads(downloads["json"])
+    assert parsed_json["dataset_summary"]["record_count"] == 2
+    assert parsed_json["dataset_summary"]["total_duration_minutes"] == 70.0
+    assert "s1" in downloads["markdown"]
+    assert "s3" not in downloads["markdown"]
+    assert "dataset_summary,record_count,2" in downloads["csv"]
+
+    empty_results = run_dashboard_analytics([])
+    empty_downloads = build_dashboard_report_downloads([], empty_results)
+    empty_json = json.loads(empty_downloads["json"])
+    assert empty_json["dataset_summary"]["record_count"] == 0
+    assert "Insufficient Data" in empty_downloads["markdown"]
+    assert "insufficient_data" in empty_downloads["csv"]

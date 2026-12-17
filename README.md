@@ -2,7 +2,7 @@
 
 **Developer Flow-State & Cognitive Load Analytics**
 
-> **Project Status:** Core Analytics & Interactive Dashboard Active (Commit 4) — Rule-based flow-state, cognitive-load, productivity-trend analytics, and the interactive Streamlit + Plotly dashboard are implemented and tested.
+> **Project Status:** Analytics, Validation, Reporting & Dashboard Active (Commit 7) — Rule-based flow-state, cognitive-load, and productivity-trend analytics, enhanced JSON/CSV validation, JSON/CSV/Markdown report exports, and the interactive Streamlit + Plotly dashboard with downloadable reports are implemented and tested.
 
 ---
 
@@ -16,7 +16,7 @@ CogniStream is designed to help developers and engineering teams understand work
 
 ### Implemented Core Analytics (Rule-Based)
 
-1. **Developer Activity Data Management** (`cognistream.data`) — JSON/CSV ingestion, `ActivityRecord` validation, chronological deduplication (including safe handling of missing timestamps and mixed naive/aware datetimes), and record partitioning for invalid/incomplete inputs.
+1. **Developer Activity Data Management** (`cognistream.data`) — Strict and diagnostic (`IngestionValidationReport`) JSON/CSV ingestion with UTF-8 BOM handling, whitespace trimming, empty CSV row skipping, clear row-level errors, duplicate `session_id` detection (`keep_last`, `keep_first`, `error`), mixed naive/aware timestamp normalization, and record partitioning.
 2. **Flow-State Analytics** (`cognistream.analytics.flow_state.FlowStateAnalyzer`)
    - Identifies uninterrupted work sessions (`interruption_count == 0` and `duration_minutes >= min_flow_session_minutes`).
    - Computes duration totals, uninterrupted time ratio, average session duration, longest uninterrupted session, and interruption/switch rates per hour.
@@ -41,10 +41,9 @@ CogniStream is designed to help developers and engineering teams understand work
      - **Flow-State Analytics:** Uninterrupted work duration, focus scores (`0–100`), focus-level categories, Plotly distribution/score charts, and per-session explanations.
      - **Cognitive Load Analytics:** Estimated rule-based load indicators, context-switching frequency, interruption breakdowns, high-switching hourly periods, and explicit disclaimer that values are heuristic estimates rather than medical or scientifically validated measurements.
      - **Productivity Trends:** Daily duration trends, stacked activity-type breakdowns over time, active/missing day summaries, and isolated per-developer summaries.
-
-### Planned Capabilities (Future Enhancements)
-
-- **Reporting & Exports** (`cognistream.reporting`) — JSON report assembly exists; CSV/Markdown file export commands remain planned.
+     - **Report & Export:** In-memory JSON, CSV, and Markdown report downloads generated via `cognistream.reporting` for the active filtered dataset.
+6. **Reporting & Exports** (`cognistream.reporting`)
+   - Structured report payload assembly (`build_report_payload`) plus JSON (`format_report_json`, `export_report_json`), CSV (`format_report_csv`, `export_report_csv`), and Markdown (`format_report_markdown`, `export_report_markdown`) generation including timestamps, dataset summaries, all three analytics modules, and rule-based methodology notes.
 
 ---
 
@@ -107,7 +106,8 @@ CogniStream/
     ├── test_dashboard.py
     ├── test_data_pipeline.py
     ├── test_flow_state_analytics.py
-    └── test_productivity_analytics.py
+    ├── test_productivity_analytics.py
+    └── test_reporting.py
 ```
 
 ---

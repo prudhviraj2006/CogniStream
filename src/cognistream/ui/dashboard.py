@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 from cognistream.analytics import (
     AnalyticsResult,
@@ -20,6 +20,12 @@ from cognistream.data import (
     normalize_activity_records,
     sortable_timestamp,
     summarize_records,
+)
+from cognistream.reporting import (
+    build_report_payload,
+    format_report_csv,
+    format_report_json,
+    format_report_markdown,
 )
 
 FOCUS_LEVEL_COLORS = {
@@ -128,6 +134,24 @@ def extract_overview_metrics(
         "uninterrupted_focus_sessions": int(
             flow_result.metrics.get("eligible_uninterrupted_sessions", 0)
         ),
+    }
+
+
+def build_dashboard_report_downloads(
+    records: Sequence[ActivityRecord],
+    results: Mapping[str, AnalyticsResult],
+) -> dict[str, str]:
+    """Build in-memory JSON, CSV, and Markdown reports using the reporting module."""
+    ordered_results = [
+        results[key]
+        for key in ("flow_state", "cognitive_load", "productivity_trends")
+        if key in results
+    ]
+    payload = build_report_payload(summarize_records(records), ordered_results)
+    return {
+        "json": format_report_json(payload),
+        "csv": format_report_csv(payload),
+        "markdown": format_report_markdown(payload),
     }
 
 
@@ -516,6 +540,12 @@ def render_dashboard() -> None:
             "No activity records match the current filters (or the dataset is empty). "
             "Adjust the date range, activity-type, or developer filters in the sidebar."
         )
+        st.divider()
+        st.header("5. Report & Export")
+        st.info(
+            "No valid filtered activity records are available for report export. "
+            "Adjust the active filters or load valid records to download reports."
+        )
         st.stop()
 
     results = run_dashboard_analytics(
@@ -662,6 +692,41 @@ def render_dashboard() -> None:
 
     if prod_m["missing_dates"]:
         st.caption(f"Days with no recorded activity in span: {', '.join(prod_m['missing_dates'])}")
+
+    st.divider()
+
+    # 5. Report & Export
+    st.header("5. Report & Export")
+    st.caption(
+        f"Download structured reports for the active dataset ({len(filtered_records)} filtered "
+        f"record(s) from {source_label})."
+    )
+    report_downloads = build_dashboard_report_downloads(filtered_records, results)
+    dcol1, dcol2, dcol3 = st.columns(3)
+    with dcol1:
+        st.download_button(
+            label="Download JSON Report",
+            data=report_downloads["json"],
+            file_name="cognistream_report.json",
+            mime="application/json",
+            width="stretch",
+        )
+    with dcol2:
+        st.download_button(
+            label="Download CSV Report",
+            data=report_downloads["csv"],
+            file_name="cognistream_report.csv",
+            mime="text/csv",
+            width="stretch",
+        )
+    with dcol3:
+        st.download_button(
+            label="Download Markdown Report",
+            data=report_downloads["markdown"],
+            file_name="cognistream_report.md",
+            mime="text/markdown",
+            width="stretch",
+        )
 
 
 if __name__ == "__main__":
