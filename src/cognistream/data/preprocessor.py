@@ -8,6 +8,22 @@ from typing import Iterable
 
 from cognistream.data.models import ActivityRecord, DatasetSummary
 
+VALID_DUPLICATE_STRATEGIES = ("keep_last", "keep_first", "error")
+
+
+def detect_duplicate_session_ids(records: Iterable[ActivityRecord]) -> dict[str, list[int]]:
+    """Return a mapping of duplicated session_ids to their 0-based input indices."""
+    occurrences: dict[str, list[int]] = {}
+    for index, record in enumerate(records):
+        if not isinstance(record, ActivityRecord):
+            continue
+        occurrences.setdefault(record.session_id, []).append(index)
+    return {
+        session_id: indices
+        for session_id, indices in occurrences.items()
+        if len(indices) > 1
+    }
+
 
 def sortable_timestamp(timestamp: datetime) -> datetime:
     """Normalize a datetime to UTC-aware so mixed naive/aware values compare safely."""
@@ -56,13 +72,42 @@ def partition_valid_records(
     return valid, reasons
 
 
-def normalize_activity_records(records: Iterable[ActivityRecord]) -> list[ActivityRecord]:
-    """Deduplicate by session_id, discard records without timestamps, and sort chronologically."""
+def normalize_activity_records(
+    records: Iterable[ActivityRecord],
+    *,
+    duplicate_strategy: str = "keep_last",
+) -> list[ActivityRecord]:
+    """Deduplicate by session_id using an explicit strategy and sort chronologically.
+
+    Supported ``duplicate_strategy`` values:
+    - ``"keep_last"`` (default): keeps the latest record when a ``session_id`` repeats.
+    - ``"keep_first"``: keeps the first record when a ``session_id`` repeats.
+    - ``"error"``: raises ``ValueError`` if any duplicate ``session_id`` is present.
+    """
+    if duplicate_strategy not in VALID_DUPLICATE_STRATEGIES:
+        raise ValueError(
+            f"Unsupported duplicate_strategy '{duplicate_strategy}'. "
+            f"Expected one of: {', '.join(VALID_DUPLICATE_STRATEGIES)}."
+        )
+
+    valid_timestamp_records = [
+        record
+        for record in records
+        if isinstance(record, ActivityRecord) and isinstance(record.timestamp, datetime)
+    ]
+
+    if duplicate_strategy == "error":
+        duplicates = detect_duplicate_session_ids(valid_timestamp_records)
+        if duplicates:
+            dup_list = ", ".join(sorted(duplicates.keys()))
+            raise ValueError(f"Duplicate session_id(s) detected: {dup_list}")
+
     unique_by_session: dict[str, ActivityRecord] = {}
-    for record in records:
-        if not isinstance(record, ActivityRecord) or not isinstance(record.timestamp, datetime):
+    for record in valid_timestamp_records:
+        if duplicate_strategy == "keep_first" and record.session_id in unique_by_session:
             continue
         unique_by_session[record.session_id] = record
+
     return sorted(unique_by_session.values(), key=lambda item: sortable_timestamp(item.timestamp))
 
 
