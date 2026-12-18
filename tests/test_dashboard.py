@@ -11,6 +11,9 @@ from cognistream.ui.dashboard import (
     build_cognitive_interruptions_chart,
     build_cognitive_switching_periods_chart,
     build_dashboard_report_downloads,
+    build_data_quality_warnings_chart,
+    build_developer_activity_share_chart,
+    build_developer_comparison_chart,
     build_flow_category_chart,
     build_flow_session_scores_chart,
     build_productivity_activity_breakdown_chart,
@@ -131,6 +134,9 @@ def test_dashboard_analytics_overview_and_plotly_charts() -> None:
     assert results["flow_state"].status == "rule_based"
     assert results["cognitive_load"].status == "rule_based"
     assert results["productivity_trends"].status == "rule_based"
+    assert results["data_quality"].status == "rule_based"
+    assert results["developer_comparison"].status == "rule_based"
+    assert results["developer_comparison"].metrics["comparison_ready"] is True
 
     overview = extract_overview_metrics(records, results["flow_state"])
     assert overview == {
@@ -148,6 +154,9 @@ def test_dashboard_analytics_overview_and_plotly_charts() -> None:
     breakdown_fig = build_productivity_activity_breakdown_chart(
         results["productivity_trends"].metrics
     )
+    quality_fig = build_data_quality_warnings_chart(results["data_quality"].metrics)
+    comp_fig = build_developer_comparison_chart(results["developer_comparison"].metrics)
+    share_fig = build_developer_activity_share_chart(results["developer_comparison"].metrics)
 
     assert len(flow_cat_fig.data) == 1
     assert flow_score_fig is not None and len(flow_score_fig.data) == 1
@@ -155,6 +164,9 @@ def test_dashboard_analytics_overview_and_plotly_charts() -> None:
     assert switch_fig is not None and len(switch_fig.data) == 1
     assert daily_fig is not None and len(daily_fig.data) == 1
     assert breakdown_fig is not None and len(breakdown_fig.data) == 3
+    assert quality_fig is not None and len(quality_fig.data) == 1
+    assert comp_fig is not None and len(comp_fig.data) == 2
+    assert share_fig is not None and len(share_fig.data) == 3
 
 
 def test_dashboard_handles_empty_dataset_gracefully() -> None:
@@ -176,6 +188,9 @@ def test_dashboard_handles_empty_dataset_gracefully() -> None:
     assert build_cognitive_switching_periods_chart(results["cognitive_load"].metrics) is None
     assert build_productivity_daily_trend_chart(results["productivity_trends"].metrics) is None
     assert build_productivity_activity_breakdown_chart(results["productivity_trends"].metrics) is None
+    assert build_data_quality_warnings_chart(results["data_quality"].metrics) is None
+    assert build_developer_comparison_chart(results["developer_comparison"].metrics) is None
+    assert build_developer_activity_share_chart(results["developer_comparison"].metrics) is None
 
 
 def test_streamlit_app_renders_sample_and_upload_mode_without_errors() -> None:
@@ -193,10 +208,9 @@ def test_streamlit_app_renders_sample_and_upload_mode_without_errors() -> None:
     assert "2. Flow-State Analytics" in headers
     assert "3. Cognitive Load Analytics" in headers
     assert "4. Productivity Trends" in headers
-    assert "5. Report & Export" in headers
-    download_labels = [btn.label for btn in app.button] + [
-        getattr(el, "label", "") for el in getattr(app, "get", lambda *_: [])("download_button")
-    ]
+    assert "5. Data Quality Profiling" in headers
+    assert "6. Developer Comparison" in headers
+    assert "7. Report & Export" in headers
     # Verify download buttons exist in the rendered app tree (element type download_button)
     dl_buttons = app.get("download_button")
     assert len(dl_buttons) == 3
@@ -223,9 +237,27 @@ def test_dashboard_report_downloads_respect_filters_and_empty_data() -> None:
     parsed_json = json.loads(downloads["json"])
     assert parsed_json["dataset_summary"]["record_count"] == 2
     assert parsed_json["dataset_summary"]["total_duration_minutes"] == 70.0
+    analyzers_in_json = [item["analyzer"] for item in parsed_json["analytics_results"]]
+    assert analyzers_in_json == [
+        "flow_state",
+        "cognitive_load",
+        "productivity_trends",
+        "data_quality",
+        "developer_comparison",
+    ]
     assert "s1" in downloads["markdown"]
     assert "s3" not in downloads["markdown"]
+    assert "## Data Quality Profiling" in downloads["markdown"]
+    assert "## Developer Comparison" in downloads["markdown"]
     assert "dataset_summary,record_count,2" in downloads["csv"]
+    assert "data_quality," in downloads["csv"]
+    assert "developer_comparison," in downloads["csv"]
+
+    # Multi-developer report renders comparison charts cleanly
+    multi_results = run_dashboard_analytics(records)
+    multi_downloads = build_dashboard_report_downloads(records, multi_results)
+    assert "alice" in multi_downloads["markdown"]
+    assert "bob" in multi_downloads["markdown"]
 
     empty_results = run_dashboard_analytics([])
     empty_downloads = build_dashboard_report_downloads([], empty_results)

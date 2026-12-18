@@ -9,6 +9,8 @@ from typing import Any, Mapping, Sequence
 from cognistream.analytics import (
     AnalyticsResult,
     CognitiveLoadAnalyzer,
+    DataQualityProfiler,
+    DeveloperComparisonAnalyzer,
     FlowStateAnalyzer,
     ProductivityAnalyzer,
 )
@@ -114,6 +116,11 @@ def run_dashboard_analytics(
             context_switch_threshold_per_hour=context_switch_threshold_per_hour
         ).analyze(records),
         "productivity_trends": ProductivityAnalyzer().analyze(records),
+        "data_quality": DataQualityProfiler().analyze(records),
+        "developer_comparison": DeveloperComparisonAnalyzer(
+            min_flow_session_minutes=min_flow_session_minutes,
+            context_switch_threshold_per_hour=context_switch_threshold_per_hour,
+        ).analyze(records),
     }
 
 
@@ -144,7 +151,13 @@ def build_dashboard_report_downloads(
     """Build in-memory JSON, CSV, and Markdown reports using the reporting module."""
     ordered_results = [
         results[key]
-        for key in ("flow_state", "cognitive_load", "productivity_trends")
+        for key in (
+            "flow_state",
+            "cognitive_load",
+            "productivity_trends",
+            "data_quality",
+            "developer_comparison",
+        )
         if key in results
     ]
     payload = build_report_payload(summarize_records(records), ordered_results)
@@ -382,6 +395,120 @@ def build_productivity_activity_breakdown_chart(prod_metrics: dict[str, Any]) ->
     return fig
 
 
+def build_data_quality_warnings_chart(quality_metrics: dict[str, Any]) -> Any | None:
+    """Create a Plotly bar chart summarizing data quality warnings by warning type."""
+    counts_map = quality_metrics.get("warning_counts_by_type", {})
+    if not counts_map or quality_metrics.get("total_records_profiled", 0) == 0:
+        return None
+
+    go = _get_plotly_go()
+    labels = [key.replace("_", " ").title() for key in counts_map.keys()]
+    values = list(counts_map.values())
+
+    fig = go.Figure(
+        data=[
+            go.Bar(
+                x=labels,
+                y=values,
+                marker_color="#fdae61",
+                text=values,
+                textposition="auto",
+                hovertemplate="Warning Type: %{x}<br>Count: %{y}<extra></extra>",
+            )
+        ]
+    )
+    fig.update_layout(
+        title="Data Quality Warnings by Category",
+        xaxis_title="Warning Category",
+        yaxis_title="Warning Count",
+        margin=dict(l=20, r=20, t=45, b=20),
+        height=340,
+    )
+    return fig
+
+
+def build_developer_comparison_chart(comparison_metrics: dict[str, Any]) -> Any | None:
+    """Create a grouped Plotly bar chart comparing per-active-day activity and uninterrupted time."""
+    profiles = comparison_metrics.get("developer_profiles", [])
+    if not profiles:
+        return None
+
+    go = _get_plotly_go()
+    dev_ids = [p["developer_id"] for p in profiles]
+    total_per_day = [p["minutes_per_active_day"] for p in profiles]
+    uninterrupted_per_day = [p["uninterrupted_minutes_per_active_day"] for p in profiles]
+
+    fig = go.Figure(
+        data=[
+            go.Bar(
+                name="Total Min / Active Day",
+                x=dev_ids,
+                y=total_per_day,
+                marker_color="#2b8cbe",
+                hovertemplate="Developer: %{x}<br>Total/Active Day: %{y:.1f} min<extra></extra>",
+            ),
+            go.Bar(
+                name="Uninterrupted Min / Active Day",
+                x=dev_ids,
+                y=uninterrupted_per_day,
+                marker_color="#1b9e77",
+                hovertemplate="Developer: %{x}<br>Uninterrupted/Active Day: %{y:.1f} min<extra></extra>",
+            ),
+        ]
+    )
+    fig.update_layout(
+        barmode="group",
+        title="Per-Active-Day Duration Comparison",
+        xaxis_title="Developer",
+        yaxis_title="Minutes per Active Day",
+        margin=dict(l=20, r=20, t=45, b=20),
+        height=340,
+    )
+    return fig
+
+
+def build_developer_activity_share_chart(comparison_metrics: dict[str, Any]) -> Any | None:
+    """Create a stacked 100% bar chart of activity-type share per developer."""
+    profiles = comparison_metrics.get("developer_profiles", [])
+    if not profiles:
+        return None
+
+    all_types = sorted(
+        {
+            activity
+            for profile in profiles
+            for activity in profile.get("activity_type_share", {}).keys()
+        }
+    )
+    if not all_types:
+        return None
+
+    go = _get_plotly_go()
+    dev_ids = [p["developer_id"] for p in profiles]
+    fig = go.Figure()
+    for activity in all_types:
+        shares = [round(p.get("activity_type_share", {}).get(activity, 0.0) * 100, 1) for p in profiles]
+        fig.add_trace(
+            go.Bar(
+                name=activity,
+                x=dev_ids,
+                y=shares,
+                hovertemplate=f"Developer: %{{x}}<br>{activity}: %{{y:.1f}}%<extra></extra>",
+            )
+        )
+
+    fig.update_layout(
+        barmode="stack",
+        title="Activity-Type Mix per Developer (%)",
+        xaxis_title="Developer",
+        yaxis_title="Share of Recorded Time (%)",
+        yaxis=dict(range=[0, 105]),
+        margin=dict(l=20, r=20, t=45, b=20),
+        height=340,
+    )
+    return fig
+
+
 def _render_sidebar_inputs(
     config: Any,
     st: Any,
@@ -541,7 +668,7 @@ def render_dashboard() -> None:
             "Adjust the date range, activity-type, or developer filters in the sidebar."
         )
         st.divider()
-        st.header("5. Report & Export")
+        st.header("7. Report & Export")
         st.info(
             "No valid filtered activity records are available for report export. "
             "Adjust the active filters or load valid records to download reports."
@@ -556,6 +683,8 @@ def render_dashboard() -> None:
     flow_res = results["flow_state"]
     load_res = results["cognitive_load"]
     prod_res = results["productivity_trends"]
+    quality_res = results["data_quality"]
+    comp_res = results["developer_comparison"]
 
     # 1. Overview
     st.header("1. Overview")
@@ -695,8 +824,102 @@ def render_dashboard() -> None:
 
     st.divider()
 
-    # 5. Report & Export
-    st.header("5. Report & Export")
+    # 5. Data Quality Profiling
+    st.header("5. Data Quality Profiling")
+    quality_m = quality_res.metrics
+    st.caption(
+        "Profiles timestamps, durations, overlaps, and unusual event counts as informational "
+        "warnings without modifying or deleting original records."
+    )
+    qcol1, qcol2, qcol3, qcol4 = st.columns(4)
+    qcol1.metric("Quality Status", str(quality_m["quality_status"]))
+    qcol2.metric("Records Profiled", quality_m["total_records_profiled"])
+    qcol3.metric(
+        "Clean Records",
+        quality_m["clean_record_count"],
+        f"{quality_m['clean_record_ratio'] * 100:.0f}% without warnings",
+    )
+    qcol4.metric(
+        "Total Warnings",
+        quality_m["total_warnings"],
+        f"{quality_m['overlapping_interval_count']} overlap(s)",
+    )
+
+    quality_fig = build_data_quality_warnings_chart(quality_m)
+    if quality_fig is not None:
+        st.plotly_chart(quality_fig, width="stretch")
+
+    if quality_m["warnings"]:
+        with st.expander(f"View Data Quality Warnings ({quality_m['total_warnings']})"):
+            st.dataframe(quality_m["warnings"], width="stretch", hide_index=True)
+    else:
+        st.success("No data quality warnings were detected in the active filtered dataset.")
+
+    st.divider()
+
+    # 6. Developer Comparison
+    st.header("6. Developer Comparison")
+    comp_m = comp_res.metrics
+    st.info(
+        "Note: Developer comparison metrics describe recorded activity patterns normalized per "
+        "active day and **do not** measure employee quality, skill, or actual human productivity. "
+        "Private session notes are never exposed."
+    )
+    comp_col1, comp_col2, comp_col3 = st.columns(3)
+    comp_col1.metric("Comparison Status", str(comp_m["comparison_status"]))
+    comp_col2.metric("Developers in View", comp_m["developer_count"])
+    comp_col3.metric(
+        "Observation Periods",
+        "Unequal Spans" if comp_m["unequal_observation_periods"] else "Uniform / Single",
+    )
+
+    if not comp_m["comparison_ready"]:
+        st.warning(
+            "Cross-developer comparison requires at least two developers in the active dataset. "
+            "Upload a multi-developer dataset or broaden the sidebar developer filter."
+        )
+    else:
+        if comp_m["unequal_observation_periods"]:
+            st.caption(
+                "Developers have different active-day counts or date ranges; per-active-day "
+                "metrics are shown to avoid misleading raw-total comparisons."
+            )
+        if comp_m["low_volume_developers"]:
+            st.caption(
+                f"Low sample volume notice (<2 sessions or <30 min): "
+                f"{', '.join(comp_m['low_volume_developers'])}."
+            )
+
+        cleft, cright = st.columns(2)
+        with cleft:
+            comp_fig = build_developer_comparison_chart(comp_m)
+            if comp_fig is not None:
+                st.plotly_chart(comp_fig, width="stretch")
+        with cright:
+            share_fig = build_developer_activity_share_chart(comp_m)
+            if share_fig is not None:
+                st.plotly_chart(share_fig, width="stretch")
+
+        comparison_rows = [
+            {
+                "developer_id": p["developer_id"],
+                "sessions": p["session_count"],
+                "active_days": p["active_days"],
+                "min_per_active_day": p["minutes_per_active_day"],
+                "uninterrupted_min_per_day": p["uninterrupted_minutes_per_active_day"],
+                "avg_session_min": p["average_session_duration_minutes"],
+                "avg_focus_score": p["average_focus_score"],
+                "switches_per_hr": p["context_switches_per_hour"],
+                "low_data_volume": p["low_data_volume"],
+            }
+            for p in comp_m["developer_profiles"]
+        ]
+        st.dataframe(comparison_rows, width="stretch", hide_index=True)
+
+    st.divider()
+
+    # 7. Report & Export
+    st.header("7. Report & Export")
     st.caption(
         f"Download structured reports for the active dataset ({len(filtered_records)} filtered "
         f"record(s) from {source_label})."

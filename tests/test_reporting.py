@@ -9,6 +9,8 @@ from pathlib import Path
 from cognistream.analytics import (
     AnalyticsResult,
     CognitiveLoadAnalyzer,
+    DataQualityProfiler,
+    DeveloperComparisonAnalyzer,
     FlowStateAnalyzer,
     ProductivityAnalyzer,
 )
@@ -55,6 +57,8 @@ def test_json_csv_and_markdown_exports_with_full_analytics(tmp_path: Path) -> No
         FlowStateAnalyzer().analyze(records),
         CognitiveLoadAnalyzer().analyze(records),
         ProductivityAnalyzer().analyze(records),
+        DataQualityProfiler().analyze(records),
+        DeveloperComparisonAnalyzer().analyze(records),
     ]
     payload = build_report_payload(summarize_records(records), results)
 
@@ -91,6 +95,8 @@ def test_json_csv_and_markdown_exports_with_full_analytics(tmp_path: Path) -> No
     assert "## Flow-State Analytics" in md_text
     assert "## Cognitive Load Analytics" in md_text
     assert "## Productivity Trends" in md_text
+    assert "## Data Quality Profiling" in md_text
+    assert "## Developer Comparison" in md_text
     assert "## Methodology & Limitations" in md_text
     assert "rule-based estimates" in md_text
     assert "sess\\|1" in md_text

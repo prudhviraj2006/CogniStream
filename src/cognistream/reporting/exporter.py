@@ -293,6 +293,57 @@ def format_report_markdown(payload: Mapping[str, Any]) -> str:
                 )
     lines.append("")
 
+    # Optional Data Quality Section (when included in payload)
+    quality = _find_analyzer(payload, "data_quality")
+    if quality is not None:
+        qm = quality.get("metrics") if isinstance(quality.get("metrics"), Mapping) else {}
+        lines.extend(
+            [
+                "## Data Quality Profiling",
+                "",
+                f"- **Status:** `{_md_escape(quality.get('status', 'unknown'))}`",
+                f"- **Quality Summary:** {_md_escape(qm.get('quality_status', 'N/A'))}",
+                f"- **Records Profiled:** {qm.get('total_records_profiled', 0)} (clean: {qm.get('clean_record_count', 0)})",
+                f"- **Total Warnings:** {qm.get('total_warnings', 0)} (overlaps: {qm.get('overlapping_interval_count', 0)}, zero-duration: {qm.get('zero_duration_count', 0)}, unusually long: {qm.get('unusually_long_session_count', 0)})",
+                "",
+            ]
+        )
+
+    # Optional Developer Comparison Section (when included in payload)
+    comparison = _find_analyzer(payload, "developer_comparison")
+    if comparison is not None:
+        cm = comparison.get("metrics") if isinstance(comparison.get("metrics"), Mapping) else {}
+        lines.extend(
+            [
+                "## Developer Comparison",
+                "",
+                f"- **Status:** `{_md_escape(comparison.get('status', 'unknown'))}`",
+                f"- **Comparison Status:** {_md_escape(cm.get('comparison_status', 'N/A'))} ({cm.get('developer_count', 0)} developer(s))",
+                f"- **Unequal Observation Periods:** {bool(cm.get('unequal_observation_periods', False))}",
+            ]
+        )
+        profiles = cm.get("developer_profiles")
+        if isinstance(profiles, Sequence) and not isinstance(profiles, (str, bytes)) and profiles:
+            lines.extend(
+                [
+                    "",
+                    "| Developer | Active Days | Min / Active Day | Uninterrupted Min / Day | Avg Focus Score | Switches / Hr |",
+                    "| --- | ---: | ---: | ---: | ---: | ---: |",
+                ]
+            )
+            for prof in profiles:
+                if not isinstance(prof, Mapping):
+                    continue
+                lines.append(
+                    f"| {_md_escape(prof.get('developer_id'))} | "
+                    f"{prof.get('active_days', 0)} | "
+                    f"{prof.get('minutes_per_active_day', 0.0)} | "
+                    f"{prof.get('uninterrupted_minutes_per_active_day', 0.0)} | "
+                    f"{prof.get('average_focus_score', 0.0)} | "
+                    f"{prof.get('context_switches_per_hour', 0.0)} |"
+                )
+        lines.append("")
+
     # Methodology Section
     note = payload.get("methodology_note") or METHODOLOGY_NOTE
     lines.extend(
