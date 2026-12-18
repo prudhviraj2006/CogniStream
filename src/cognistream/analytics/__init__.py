@@ -1,7 +1,8 @@
-"""Planned analytics modules for flow state, cognitive load, and productivity trends."""
+"""Rule-based analytics modules for flow state, cognitive load, productivity, and data quality."""
 
 from cognistream.analytics.base import AnalyticsResult, BaseAnalyzer
 from cognistream.analytics.cognitive_load import CognitiveLoadAnalyzer
+from cognistream.analytics.data_quality import DataQualityProfiler
 from cognistream.analytics.flow_state import FlowStateAnalyzer
 from cognistream.analytics.productivity import ProductivityAnalyzer
 
@@ -11,4 +12,5 @@ __all__ = [
     "FlowStateAnalyzer",
     "CognitiveLoadAnalyzer",
     "ProductivityAnalyzer",
+    "DataQualityProfiler",
 ]
