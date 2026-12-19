@@ -2,7 +2,7 @@
 
 **Developer Flow-State & Cognitive Load Analytics**
 
-> **Project Status:** Analytics, Quality Profiling, Comparison & Dashboard Active (Commit 10) — Rule-based flow-state, cognitive-load, productivity-trend, data-quality profiling, and developer-comparison analytics are implemented, tested, and integrated into the Streamlit + Plotly dashboard and JSON/CSV/Markdown report exports.
+> **Project Status:** Complete Core Analytics, Work Rhythm, Workload Distribution & Interactive Dashboard Active (Commit 13) — Rule-based flow-state, cognitive-load, productivity-trend, data-quality, developer-comparison, work-rhythm, and workload-distribution analytics are implemented, tested, and integrated into the Streamlit + Plotly dashboard and JSON/CSV/Markdown report exports.
 
 ---
 
@@ -36,21 +36,29 @@ CogniStream is designed to help developers and engineering teams understand work
 6. **Developer Comparison Analytics** (`cognistream.analytics.developer_comparison.DeveloperComparisonAnalyzer`)
    - Compares session counts, durations, uninterrupted work, focus scores, context-switch rates, and activity-type shares across developers using per-active-day normalization for unequal observation periods.
    - Explicitly notes that comparisons describe recorded activity patterns rather than employee quality or actual human productivity, and never exposes private session notes.
+7. **Work Rhythm Analytics** (`cognistream.analytics.work_rhythm.WorkRhythmAnalyzer`)
+   - Summarizes activity distributions across UTC hours (00:00–23:00), weekdays (Monday–Sunday), and UTC time periods (`Night`, `Morning`, `Afternoon`, `Evening`), including average session duration by hour, peak hours, most active weekdays, uninterrupted sessions by period, and isolated per-developer rhythms.
+   - Uses consistent UTC timestamp normalization and does not infer sleep patterns, health conditions, or personal wellbeing.
+8. **Workload Distribution Analytics** (`cognistream.analytics.workload_distribution.WorkloadDistributionAnalyzer`)
+   - Calculates activity-type duration shares, Herfindahl concentration index (HHI), configurable session-length categories (`Short`, `Medium`, `Long`, `Extended`), daily and ISO-weekly workload summaries, and statistically high activity-duration days (`mean + 1.5 * std` with minimum baseline days).
+   - Handles zero-duration sessions, small datasets, and multi-developer workloads safely without making medical or burnout claims.
 
-> **Methodology Note:** Flow-state scores, cognitive-load indicators, productivity duration trends, data-quality warnings, and cross-developer comparisons are transparent, rule-based descriptive metrics derived solely from `ActivityRecord` metadata (`duration_minutes`, `interruption_count`, `context_switches`, `activity_type`, `timestamp`, `developer_id`). They are **not** scientifically validated cognitive, medical, or employee-performance measurements.
+> **Methodology Note:** Flow-state scores, cognitive-load indicators, productivity duration trends, data-quality warnings, cross-developer comparisons, work-rhythm profiles, and workload-distribution indicators are transparent, rule-based descriptive metrics derived solely from `ActivityRecord` metadata (`duration_minutes`, `interruption_count`, `context_switches`, `activity_type`, `timestamp`, `developer_id`). They are **not** scientifically validated cognitive, medical, or employee-performance measurements.
 
-7. **Interactive Analytics Dashboard** (`cognistream.ui.dashboard`)
+9. **Interactive Analytics Dashboard** (`cognistream.ui.dashboard`)
    - Streamlit web interface with sidebar controls for selecting the sample dataset or uploading custom `.json` / `.csv` activity files (displaying explicit validation errors without silently falling back to sample data).
    - Interactive sidebar filters for UTC date range, activity types, and developers, plus configurable analyzer thresholds.
-   - Seven interactive dashboard sections powered by the core analytics modules and Plotly charts:
+   - Nine interactive dashboard sections powered by the core analytics modules and Plotly charts:
      - **Overview:** Total records, total working minutes, average session duration, uninterrupted focus sessions.
      - **Flow-State Analytics:** Uninterrupted work duration, focus scores (`0–100`), focus-level categories, Plotly distribution/score charts, and per-session explanations.
      - **Cognitive Load Analytics:** Estimated rule-based load indicators, context-switching frequency, interruption breakdowns, high-switching hourly periods, and explicit disclaimer that values are heuristic estimates rather than medical or scientifically validated measurements.
      - **Productivity Trends:** Daily duration trends, stacked activity-type breakdowns over time, active/missing day summaries, and isolated per-developer summaries.
      - **Data Quality Profiling:** Warning counts, clean-record ratio, category breakdown chart, and expandable warning table.
      - **Developer Comparison:** Per-active-day duration comparison chart, activity-type mix chart, and comparative table with unequal-period and low-volume notices.
+     - **Work Rhythm Analytics:** Hourly (UTC) and weekday Plotly distribution charts, peak hours/weekdays, and uninterrupted-session period summary.
+     - **Workload Distribution Analytics:** Activity-type distribution and session-length category Plotly charts, HHI concentration indicators, weekly workload table, and statistically flagged high-duration days.
      - **Report & Export:** In-memory JSON, CSV, and Markdown report downloads generated via `cognistream.reporting` for the active filtered dataset.
-8. **Reporting & Exports** (`cognistream.reporting`)
+10. **Reporting & Exports** (`cognistream.reporting`)
    - Structured report payload assembly (`build_report_payload`) plus JSON (`format_report_json`, `export_report_json`), CSV (`format_report_csv`, `export_report_csv`), and Markdown (`format_report_markdown`, `export_report_markdown`) generation including timestamps, dataset summaries, all analytics modules, and rule-based methodology notes.
 
 ---
@@ -93,7 +101,9 @@ CogniStream/
 │       │   ├── data_quality.py
 │       │   ├── developer_comparison.py
 │       │   ├── flow_state.py
-│       │   └── productivity.py
+│       │   ├── productivity.py
+│       │   ├── work_rhythm.py
+│       │   └── workload_distribution.py
 │       ├── data/
 │       │   ├── __init__.py
 │       │   ├── loader.py
@@ -119,7 +129,9 @@ CogniStream/
     ├── test_developer_comparison.py
     ├── test_flow_state_analytics.py
     ├── test_productivity_analytics.py
-    └── test_reporting.py
+    ├── test_reporting.py
+    ├── test_work_rhythm.py
+    └── test_workload_distribution.py
 ```
 
 ---

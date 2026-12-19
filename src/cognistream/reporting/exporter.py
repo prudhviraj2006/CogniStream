@@ -344,6 +344,40 @@ def format_report_markdown(payload: Mapping[str, Any]) -> str:
                 )
         lines.append("")
 
+    # Optional Work Rhythm Section (when included in payload)
+    rhythm = _find_analyzer(payload, "work_rhythm")
+    if rhythm is not None:
+        rm = rhythm.get("metrics") if isinstance(rhythm.get("metrics"), Mapping) else {}
+        lines.extend(
+            [
+                "## Work Rhythm Analytics",
+                "",
+                f"- **Status:** `{_md_escape(rhythm.get('status', 'unknown'))}`",
+                f"- **Timezone Standard:** {_md_escape(rm.get('timezone_standard', 'UTC'))}",
+                f"- **Peak Activity Hour(s):** {_md_escape(rm.get('peak_hour_label') or 'N/A')}",
+                f"- **Most Active Weekday(s):** {_md_escape(rm.get('most_active_weekday') or 'N/A')}",
+                f"- **Active UTC Days:** {rm.get('active_days', 0)} (gap days: {rm.get('missing_days_count', 0)})",
+                "",
+            ]
+        )
+
+    # Optional Workload Distribution Section (when included in payload)
+    workload = _find_analyzer(payload, "workload_distribution")
+    if workload is not None:
+        wm = workload.get("metrics") if isinstance(workload.get("metrics"), Mapping) else {}
+        lines.extend(
+            [
+                "## Workload Distribution Analytics",
+                "",
+                f"- **Status:** `{_md_escape(workload.get('status', 'unknown'))}`",
+                f"- **Concentration Index (HHI):** {wm.get('concentration_index', 0.0)} ({_md_escape(wm.get('concentration_level', 'N/A'))})",
+                f"- **Dominant Activity Type:** {_md_escape(wm.get('dominant_activity_type') or 'N/A')}",
+                f"- **Positive-Duration Sessions:** {wm.get('positive_duration_sessions', 0)} (zero-duration: {wm.get('zero_duration_sessions_count', 0)})",
+                f"- **Flagged High-Duration Days:** {len(wm.get('high_workload_days') or [])}",
+                "",
+            ]
+        )
+
     # Methodology Section
     note = payload.get("methodology_note") or METHODOLOGY_NOTE
     lines.extend(

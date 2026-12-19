@@ -18,6 +18,10 @@ from cognistream.ui.dashboard import (
     build_flow_session_scores_chart,
     build_productivity_activity_breakdown_chart,
     build_productivity_daily_trend_chart,
+    build_work_rhythm_hourly_chart,
+    build_work_rhythm_weekday_chart,
+    build_workload_activity_distribution_chart,
+    build_workload_session_length_chart,
     extract_overview_metrics,
     filter_activity_records,
     parse_uploaded_activity_file,
@@ -137,6 +141,8 @@ def test_dashboard_analytics_overview_and_plotly_charts() -> None:
     assert results["data_quality"].status == "rule_based"
     assert results["developer_comparison"].status == "rule_based"
     assert results["developer_comparison"].metrics["comparison_ready"] is True
+    assert results["work_rhythm"].status == "rule_based"
+    assert results["workload_distribution"].status == "rule_based"
 
     overview = extract_overview_metrics(records, results["flow_state"])
     assert overview == {
@@ -157,6 +163,14 @@ def test_dashboard_analytics_overview_and_plotly_charts() -> None:
     quality_fig = build_data_quality_warnings_chart(results["data_quality"].metrics)
     comp_fig = build_developer_comparison_chart(results["developer_comparison"].metrics)
     share_fig = build_developer_activity_share_chart(results["developer_comparison"].metrics)
+    rhythm_hr_fig = build_work_rhythm_hourly_chart(results["work_rhythm"].metrics)
+    rhythm_wd_fig = build_work_rhythm_weekday_chart(results["work_rhythm"].metrics)
+    workload_act_fig = build_workload_activity_distribution_chart(
+        results["workload_distribution"].metrics
+    )
+    workload_len_fig = build_workload_session_length_chart(
+        results["workload_distribution"].metrics
+    )
 
     assert len(flow_cat_fig.data) == 1
     assert flow_score_fig is not None and len(flow_score_fig.data) == 1
@@ -167,6 +181,10 @@ def test_dashboard_analytics_overview_and_plotly_charts() -> None:
     assert quality_fig is not None and len(quality_fig.data) == 1
     assert comp_fig is not None and len(comp_fig.data) == 2
     assert share_fig is not None and len(share_fig.data) == 3
+    assert rhythm_hr_fig is not None and len(rhythm_hr_fig.data) == 1
+    assert rhythm_wd_fig is not None and len(rhythm_wd_fig.data) == 2
+    assert workload_act_fig is not None and len(workload_act_fig.data) == 1
+    assert workload_len_fig is not None and len(workload_len_fig.data) == 1
 
 
 def test_dashboard_handles_empty_dataset_gracefully() -> None:
@@ -191,6 +209,10 @@ def test_dashboard_handles_empty_dataset_gracefully() -> None:
     assert build_data_quality_warnings_chart(results["data_quality"].metrics) is None
     assert build_developer_comparison_chart(results["developer_comparison"].metrics) is None
     assert build_developer_activity_share_chart(results["developer_comparison"].metrics) is None
+    assert build_work_rhythm_hourly_chart(results["work_rhythm"].metrics) is None
+    assert build_work_rhythm_weekday_chart(results["work_rhythm"].metrics) is None
+    assert build_workload_activity_distribution_chart(results["workload_distribution"].metrics) is None
+    assert build_workload_session_length_chart(results["workload_distribution"].metrics) is None
 
 
 def test_streamlit_app_renders_sample_and_upload_mode_without_errors() -> None:
@@ -210,7 +232,9 @@ def test_streamlit_app_renders_sample_and_upload_mode_without_errors() -> None:
     assert "4. Productivity Trends" in headers
     assert "5. Data Quality Profiling" in headers
     assert "6. Developer Comparison" in headers
-    assert "7. Report & Export" in headers
+    assert "7. Work Rhythm Analytics" in headers
+    assert "8. Workload Distribution Analytics" in headers
+    assert "9. Report & Export" in headers
     # Verify download buttons exist in the rendered app tree (element type download_button)
     dl_buttons = app.get("download_button")
     assert len(dl_buttons) == 3
@@ -244,14 +268,20 @@ def test_dashboard_report_downloads_respect_filters_and_empty_data() -> None:
         "productivity_trends",
         "data_quality",
         "developer_comparison",
+        "work_rhythm",
+        "workload_distribution",
     ]
     assert "s1" in downloads["markdown"]
     assert "s3" not in downloads["markdown"]
     assert "## Data Quality Profiling" in downloads["markdown"]
     assert "## Developer Comparison" in downloads["markdown"]
+    assert "## Work Rhythm Analytics" in downloads["markdown"]
+    assert "## Workload Distribution Analytics" in downloads["markdown"]
     assert "dataset_summary,record_count,2" in downloads["csv"]
     assert "data_quality," in downloads["csv"]
     assert "developer_comparison," in downloads["csv"]
+    assert "work_rhythm," in downloads["csv"]
+    assert "workload_distribution," in downloads["csv"]
 
     # Multi-developer report renders comparison charts cleanly
     multi_results = run_dashboard_analytics(records)

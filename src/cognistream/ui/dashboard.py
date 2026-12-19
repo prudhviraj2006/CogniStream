@@ -13,6 +13,8 @@ from cognistream.analytics import (
     DeveloperComparisonAnalyzer,
     FlowStateAnalyzer,
     ProductivityAnalyzer,
+    WorkRhythmAnalyzer,
+    WorkloadDistributionAnalyzer,
 )
 from cognistream.config import load_config
 from cognistream.data import (
@@ -121,6 +123,10 @@ def run_dashboard_analytics(
             min_flow_session_minutes=min_flow_session_minutes,
             context_switch_threshold_per_hour=context_switch_threshold_per_hour,
         ).analyze(records),
+        "work_rhythm": WorkRhythmAnalyzer(
+            min_flow_session_minutes=min_flow_session_minutes
+        ).analyze(records),
+        "workload_distribution": WorkloadDistributionAnalyzer().analyze(records),
     }
 
 
@@ -157,6 +163,8 @@ def build_dashboard_report_downloads(
             "productivity_trends",
             "data_quality",
             "developer_comparison",
+            "work_rhythm",
+            "workload_distribution",
         )
         if key in results
     ]
@@ -509,6 +517,164 @@ def build_developer_activity_share_chart(comparison_metrics: dict[str, Any]) -> 
     return fig
 
 
+def build_work_rhythm_hourly_chart(rhythm_metrics: dict[str, Any]) -> Any | None:
+    """Create a Plotly bar chart of recorded minutes across UTC hours (00:00–23:00)."""
+    if rhythm_metrics.get("session_count", 0) == 0:
+        return None
+    hourly = rhythm_metrics.get("hourly_summary", [])
+    if not hourly:
+        return None
+
+    go = _get_plotly_go()
+    labels = [item["label"] for item in hourly]
+    minutes = [item["total_minutes"] for item in hourly]
+    custom = [
+        [item["session_count"], item["average_session_duration_minutes"], item["uninterrupted_sessions"]]
+        for item in hourly
+    ]
+
+    fig = go.Figure(
+        data=[
+            go.Bar(
+                x=labels,
+                y=minutes,
+                marker_color="#3182bd",
+                customdata=custom,
+                hovertemplate=(
+                    "Hour (UTC): %{x}<br>"
+                    "Total Minutes: %{y:.1f}<br>"
+                    "Sessions: %{customdata[0]} (Avg: %{customdata[1]:.1f} min)<br>"
+                    "Uninterrupted: %{customdata[2]}<extra></extra>"
+                ),
+            )
+        ]
+    )
+    fig.update_layout(
+        title="Hourly Activity Distribution (UTC)",
+        xaxis_title="Hour of Day (UTC)",
+        yaxis_title="Total Minutes",
+        margin=dict(l=20, r=20, t=45, b=20),
+        height=340,
+    )
+    return fig
+
+
+def build_work_rhythm_weekday_chart(rhythm_metrics: dict[str, Any]) -> Any | None:
+    """Create a Plotly bar chart comparing total vs. uninterrupted minutes across weekdays."""
+    if rhythm_metrics.get("session_count", 0) == 0:
+        return None
+    weekdays = rhythm_metrics.get("weekday_summary", [])
+    if not weekdays:
+        return None
+
+    go = _get_plotly_go()
+    names = [item["weekday"] for item in weekdays]
+    total_mins = [item["total_minutes"] for item in weekdays]
+    unint_mins = [item["uninterrupted_minutes"] for item in weekdays]
+
+    fig = go.Figure(
+        data=[
+            go.Bar(
+                name="Total Minutes",
+                x=names,
+                y=total_mins,
+                marker_color="#6baed6",
+                hovertemplate="Weekday: %{x}<br>Total: %{y:.1f} min<extra></extra>",
+            ),
+            go.Bar(
+                name="Uninterrupted Minutes",
+                x=names,
+                y=unint_mins,
+                marker_color="#1b9e77",
+                hovertemplate="Weekday: %{x}<br>Uninterrupted: %{y:.1f} min<extra></extra>",
+            ),
+        ]
+    )
+    fig.update_layout(
+        barmode="group",
+        title="Weekday Activity Pattern (UTC)",
+        xaxis_title="Weekday (UTC)",
+        yaxis_title="Minutes",
+        margin=dict(l=20, r=20, t=45, b=20),
+        height=340,
+    )
+    return fig
+
+
+def build_workload_activity_distribution_chart(workload_metrics: dict[str, Any]) -> Any | None:
+    """Create a Plotly bar chart of activity duration distribution by activity type."""
+    dist = workload_metrics.get("activity_type_distribution", [])
+    if not dist or workload_metrics.get("positive_duration_sessions", 0) == 0:
+        return None
+
+    go = _get_plotly_go()
+    types = [item["activity_type"] for item in dist]
+    minutes = [item["total_minutes"] for item in dist]
+    shares = [round(item["share_of_total_minutes"] * 100, 1) for item in dist]
+
+    fig = go.Figure(
+        data=[
+            go.Bar(
+                x=types,
+                y=minutes,
+                marker_color="#756bb1",
+                customdata=shares,
+                text=[f"{s:.1f}%" for s in shares],
+                textposition="auto",
+                hovertemplate=(
+                    "Activity: %{x}<br>Total Minutes: %{y:.1f}<br>Share: %{customdata:.1f}%<extra></extra>"
+                ),
+            )
+        ]
+    )
+    fig.update_layout(
+        title="Activity-Type Workload Distribution",
+        xaxis_title="Activity Type",
+        yaxis_title="Total Minutes",
+        margin=dict(l=20, r=20, t=45, b=20),
+        height=340,
+    )
+    return fig
+
+
+def build_workload_session_length_chart(workload_metrics: dict[str, Any]) -> Any | None:
+    """Create a Plotly bar chart of session counts by duration category."""
+    if workload_metrics.get("positive_duration_sessions", 0) == 0:
+        return None
+    dist = workload_metrics.get("session_length_distribution", [])
+    if not dist:
+        return None
+
+    go = _get_plotly_go()
+    categories = [item["category"] for item in dist]
+    counts = [item["session_count"] for item in dist]
+    mins = [item["total_minutes"] for item in dist]
+
+    fig = go.Figure(
+        data=[
+            go.Bar(
+                x=categories,
+                y=counts,
+                marker_color="#31a354",
+                customdata=mins,
+                text=counts,
+                textposition="auto",
+                hovertemplate=(
+                    "Category: %{x}<br>Sessions: %{y}<br>Total Minutes: %{customdata:.1f}<extra></extra>"
+                ),
+            )
+        ]
+    )
+    fig.update_layout(
+        title="Session-Duration Category Distribution",
+        xaxis_title="Session Length Category",
+        yaxis_title="Session Count",
+        margin=dict(l=20, r=20, t=45, b=20),
+        height=340,
+    )
+    return fig
+
+
 def _render_sidebar_inputs(
     config: Any,
     st: Any,
@@ -668,7 +834,7 @@ def render_dashboard() -> None:
             "Adjust the date range, activity-type, or developer filters in the sidebar."
         )
         st.divider()
-        st.header("7. Report & Export")
+        st.header("9. Report & Export")
         st.info(
             "No valid filtered activity records are available for report export. "
             "Adjust the active filters or load valid records to download reports."
@@ -685,6 +851,8 @@ def render_dashboard() -> None:
     prod_res = results["productivity_trends"]
     quality_res = results["data_quality"]
     comp_res = results["developer_comparison"]
+    rhythm_res = results["work_rhythm"]
+    workload_res = results["workload_distribution"]
 
     # 1. Overview
     st.header("1. Overview")
@@ -918,8 +1086,101 @@ def render_dashboard() -> None:
 
     st.divider()
 
-    # 7. Report & Export
-    st.header("7. Report & Export")
+    # 7. Work Rhythm Analytics
+    st.header("7. Work Rhythm Analytics")
+    rhythm_m = rhythm_res.metrics
+    st.info(
+        "Note: All work rhythm timestamps are normalized to UTC. These metrics describe recorded "
+        "activity timing patterns only and **do not** infer sleep schedules, health conditions, or "
+        "personal wellbeing."
+    )
+    if rhythm_res.status == "insufficient_data":
+        st.warning("Insufficient valid records for work rhythm analysis.")
+    else:
+        rcol1, rcol2, rcol3, rcol4 = st.columns(4)
+        rcol1.metric("Peak Activity Hour", str(rhythm_m["peak_hour_label"] or "N/A"))
+        rcol2.metric("Most Active Weekday", str(rhythm_m["most_active_weekday"] or "N/A"))
+        rcol3.metric(
+            "Active UTC Days",
+            rhythm_m["active_days"],
+            f"{rhythm_m['missing_days_count']} gap day(s)",
+        )
+        rcol4.metric("Timezone Standard", str(rhythm_m["timezone_standard"]))
+
+        rh_left, rh_right = st.columns(2)
+        with rh_left:
+            hr_fig = build_work_rhythm_hourly_chart(rhythm_m)
+            if hr_fig is not None:
+                st.plotly_chart(hr_fig, width="stretch")
+        with rh_right:
+            wd_fig = build_work_rhythm_weekday_chart(rhythm_m)
+            if wd_fig is not None:
+                st.plotly_chart(wd_fig, width="stretch")
+
+        with st.expander("Uninterrupted Sessions by Time Period (UTC)"):
+            st.dataframe(rhythm_m["time_period_summary"], width="stretch", hide_index=True)
+
+    st.divider()
+
+    # 8. Workload Distribution Analytics
+    st.header("8. Workload Distribution Analytics")
+    workload_m = workload_res.metrics
+    st.info(
+        "Note: Workload distribution metrics summarize logged activity durations and statistical "
+        "dispersion only. They **do not** diagnose burnout, health risks, or scientifically "
+        "validated productivity."
+    )
+    if workload_res.status == "insufficient_data":
+        st.warning("Insufficient positive-duration records for workload distribution analysis.")
+    else:
+        wcol1, wcol2, wcol3, wcol4 = st.columns(4)
+        wcol1.metric(
+            "Activity Concentration",
+            str(workload_m["concentration_level"]),
+            f"HHI: {workload_m['concentration_index']:.3f}",
+        )
+        wcol2.metric(
+            "Dominant Activity",
+            str(workload_m["dominant_activity_type"] or "N/A"),
+            f"{workload_m['dominant_activity_share'] * 100:.1f}% of time",
+        )
+        wcol3.metric(
+            "Positive Sessions",
+            workload_m["positive_duration_sessions"],
+            f"{workload_m['zero_duration_sessions_count']} zero-min",
+        )
+        high_days = workload_m["high_workload_days"]
+        wcol4.metric(
+            "High-Duration Days",
+            len(high_days) if workload_m["statistical_baseline_available"] else "N/A",
+            "Baseline >= 3 days" if not workload_m["statistical_baseline_available"] else None,
+        )
+
+        st.caption(
+            f"{workload_m['explanations']['concentration']} "
+            f"{workload_m['explanations']['high_workload_days']}"
+        )
+
+        wl_left, wl_right = st.columns(2)
+        with wl_left:
+            act_fig = build_workload_activity_distribution_chart(workload_m)
+            if act_fig is not None:
+                st.plotly_chart(act_fig, width="stretch")
+        with wl_right:
+            len_fig = build_workload_session_length_chart(workload_m)
+            if len_fig is not None:
+                st.plotly_chart(len_fig, width="stretch")
+
+        with st.expander("Weekly Workload & High-Duration Days Summary"):
+            st.dataframe(workload_m["weekly_workload"], width="stretch", hide_index=True)
+            if high_days:
+                st.subheader("Statistically High Activity-Duration Days")
+                st.dataframe(high_days, width="stretch", hide_index=True)
+
+    st.divider()
+
+    # 9. Report & Export
+    st.header("9. Report & Export")
     st.caption(
         f"Download structured reports for the active dataset ({len(filtered_records)} filtered "
         f"record(s) from {source_label})."

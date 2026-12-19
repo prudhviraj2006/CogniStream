@@ -13,6 +13,8 @@ from cognistream.analytics import (
     DeveloperComparisonAnalyzer,
     FlowStateAnalyzer,
     ProductivityAnalyzer,
+    WorkRhythmAnalyzer,
+    WorkloadDistributionAnalyzer,
 )
 from cognistream.data import ActivityRecord, DatasetSummary, summarize_records
 from cognistream.reporting import (
@@ -59,6 +61,8 @@ def test_json_csv_and_markdown_exports_with_full_analytics(tmp_path: Path) -> No
         ProductivityAnalyzer().analyze(records),
         DataQualityProfiler().analyze(records),
         DeveloperComparisonAnalyzer().analyze(records),
+        WorkRhythmAnalyzer().analyze(records),
+        WorkloadDistributionAnalyzer().analyze(records),
     ]
     payload = build_report_payload(summarize_records(records), results)
 
@@ -97,6 +101,8 @@ def test_json_csv_and_markdown_exports_with_full_analytics(tmp_path: Path) -> No
     assert "## Productivity Trends" in md_text
     assert "## Data Quality Profiling" in md_text
     assert "## Developer Comparison" in md_text
+    assert "## Work Rhythm Analytics" in md_text
+    assert "## Workload Distribution Analytics" in md_text
     assert "## Methodology & Limitations" in md_text
     assert "rule-based estimates" in md_text
     assert "sess\\|1" in md_text
