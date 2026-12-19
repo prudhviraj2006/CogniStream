@@ -1,4 +1,4 @@
-"""Rule-based analytics modules for flow state, cognitive load, productivity, data quality, comparison, and work rhythm."""
+"""Rule-based analytics modules for flow state, cognitive load, productivity, quality, comparison, rhythm, and workload."""
 
 from cognistream.analytics.base import AnalyticsResult, BaseAnalyzer
 from cognistream.analytics.cognitive_load import CognitiveLoadAnalyzer
@@ -7,6 +7,7 @@ from cognistream.analytics.developer_comparison import DeveloperComparisonAnalyz
 from cognistream.analytics.flow_state import FlowStateAnalyzer
 from cognistream.analytics.productivity import ProductivityAnalyzer
 from cognistream.analytics.work_rhythm import WorkRhythmAnalyzer
+from cognistream.analytics.workload_distribution import WorkloadDistributionAnalyzer
 
 __all__ = [
     "AnalyticsResult",
@@ -17,4 +18,5 @@ __all__ = [
     "DataQualityProfiler",
     "DeveloperComparisonAnalyzer",
     "WorkRhythmAnalyzer",
+    "WorkloadDistributionAnalyzer",
 ]
