@@ -42,6 +42,9 @@ CogniStream is designed to help developers and engineering teams understand work
 8. **Workload Distribution Analytics** (`cognistream.analytics.workload_distribution.WorkloadDistributionAnalyzer`)
    - Calculates activity-type duration shares, Herfindahl concentration index (HHI), configurable session-length categories (`Short`, `Medium`, `Long`, `Extended`), daily and ISO-weekly workload summaries, and statistically high activity-duration days (`mean + 1.5 * std` with minimum baseline days).
    - Handles zero-duration sessions, small datasets, and multi-developer workloads safely without making medical or burnout claims.
+9. **Productivity Forecasting Analytics** (`cognistream.analytics.forecasting.ProductivityForecastAnalyzer`)
+   - Uses historical daily and weekly activity duration series to estimate short-term daily and weekly trends via transparent trailing moving-average and linear-trend methods (calendar-adjusted when missing dates create irregular activity).
+   - Supports isolated per-developer forecasts where sufficient history exists, separates `historical_observation` from `estimated_forecast`, and explicitly marks estimates as uncertain and non-guaranteed.
 
 > **Methodology Note:** Flow-state scores, cognitive-load indicators, productivity duration trends, data-quality warnings, cross-developer comparisons, work-rhythm profiles, and workload-distribution indicators are transparent, rule-based descriptive metrics derived solely from `ActivityRecord` metadata (`duration_minutes`, `interruption_count`, `context_switches`, `activity_type`, `timestamp`, `developer_id`). They are **not** scientifically validated cognitive, medical, or employee-performance measurements.
 
@@ -101,6 +104,7 @@ CogniStream/
 │       │   ├── data_quality.py
 │       │   ├── developer_comparison.py
 │       │   ├── flow_state.py
+│       │   ├── forecasting.py
 │       │   ├── productivity.py
 │       │   ├── work_rhythm.py
 │       │   └── workload_distribution.py
@@ -128,6 +132,7 @@ CogniStream/
     ├── test_data_quality.py
     ├── test_developer_comparison.py
     ├── test_flow_state_analytics.py
+    ├── test_forecasting.py
     ├── test_productivity_analytics.py
     ├── test_reporting.py
     ├── test_work_rhythm.py
