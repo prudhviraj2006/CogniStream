@@ -45,6 +45,9 @@ CogniStream is designed to help developers and engineering teams understand work
 9. **Productivity Forecasting Analytics** (`cognistream.analytics.forecasting.ProductivityForecastAnalyzer`)
    - Uses historical daily and weekly activity duration series to estimate short-term daily and weekly trends via transparent trailing moving-average and linear-trend methods (calendar-adjusted when missing dates create irregular activity).
    - Supports isolated per-developer forecasts where sufficient history exists, separates `historical_observation` from `estimated_forecast`, and explicitly marks estimates as uncertain and non-guaranteed.
+10. **Automated Productivity Insights** (`cognistream.analytics.insights.ProductivityInsightsAnalyzer`)
+   - Synthesizes deterministic, rule-based observations and actionable suggestions across flow-state, cognitive-load, productivity-trend, work-rhythm, and workload-distribution analytics (without external AI APIs or medical/burnout claims).
+   - Attaches the underlying metric `evidence` dictionary to every insight and tracks `skipped_checks` and `low_sample_confidence` on sparse or empty datasets.
 
 > **Methodology Note:** Flow-state scores, cognitive-load indicators, productivity duration trends, data-quality warnings, cross-developer comparisons, work-rhythm profiles, and workload-distribution indicators are transparent, rule-based descriptive metrics derived solely from `ActivityRecord` metadata (`duration_minutes`, `interruption_count`, `context_switches`, `activity_type`, `timestamp`, `developer_id`). They are **not** scientifically validated cognitive, medical, or employee-performance measurements.
 
@@ -105,6 +108,7 @@ CogniStream/
 │       │   ├── developer_comparison.py
 │       │   ├── flow_state.py
 │       │   ├── forecasting.py
+│       │   ├── insights.py
 │       │   ├── productivity.py
 │       │   ├── work_rhythm.py
 │       │   └── workload_distribution.py
@@ -133,6 +137,7 @@ CogniStream/
     ├── test_developer_comparison.py
     ├── test_flow_state_analytics.py
     ├── test_forecasting.py
+    ├── test_insights.py
     ├── test_productivity_analytics.py
     ├── test_reporting.py
     ├── test_work_rhythm.py
