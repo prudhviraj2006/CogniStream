@@ -48,6 +48,8 @@ CogniStream is designed to help developers and engineering teams understand work
 10. **Automated Productivity Insights** (`cognistream.analytics.insights.ProductivityInsightsAnalyzer`)
    - Synthesizes deterministic, rule-based observations and actionable suggestions across flow-state, cognitive-load, productivity-trend, work-rhythm, and workload-distribution analytics (without external AI APIs or medical/burnout claims).
    - Attaches the underlying metric `evidence` dictionary to every insight and tracks `skipped_checks` and `low_sample_confidence` on sparse or empty datasets.
+11. **Period-over-Period Analytics** (`cognistream.analytics.period_comparison.PeriodComparisonAnalyzer`)
+   - Compares total duration, session counts, average session duration, uninterrupted work, focus scores, and context-switching rates across two user-selected (or midpoint-split) UTC date ranges, reporting absolute and percentage differences safely (including zero baselines and missing dates) at both overall and per-developer levels.
 
 > **Methodology Note:** Flow-state scores, cognitive-load indicators, productivity duration trends, data-quality warnings, cross-developer comparisons, work-rhythm profiles, and workload-distribution indicators are transparent, rule-based descriptive metrics derived solely from `ActivityRecord` metadata (`duration_minutes`, `interruption_count`, `context_switches`, `activity_type`, `timestamp`, `developer_id`). They are **not** scientifically validated cognitive, medical, or employee-performance measurements.
 
@@ -109,6 +111,7 @@ CogniStream/
 │       │   ├── flow_state.py
 │       │   ├── forecasting.py
 │       │   ├── insights.py
+│       │   ├── period_comparison.py
 │       │   ├── productivity.py
 │       │   ├── work_rhythm.py
 │       │   └── workload_distribution.py
@@ -138,6 +141,7 @@ CogniStream/
     ├── test_flow_state_analytics.py
     ├── test_forecasting.py
     ├── test_insights.py
+    ├── test_period_comparison.py
     ├── test_productivity_analytics.py
     ├── test_reporting.py
     ├── test_work_rhythm.py
