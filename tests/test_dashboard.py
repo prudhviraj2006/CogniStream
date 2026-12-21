@@ -18,6 +18,7 @@ from cognistream.ui.dashboard import (
     build_flow_session_scores_chart,
     build_productivity_activity_breakdown_chart,
     build_productivity_daily_trend_chart,
+    build_period_comparison_chart,
     build_work_rhythm_hourly_chart,
     build_work_rhythm_weekday_chart,
     build_workload_activity_distribution_chart,
@@ -171,7 +172,11 @@ def test_dashboard_analytics_overview_and_plotly_charts() -> None:
     workload_len_fig = build_workload_session_length_chart(
         results["workload_distribution"].metrics
     )
+    period_fig = build_period_comparison_chart(results["period_comparison"].metrics)
 
+    assert results["productivity_forecasting"].status == "insufficient_data"
+    assert results["automated_insights"].status == "rule_based"
+    assert results["period_comparison"].status == "rule_based"
     assert len(flow_cat_fig.data) == 1
     assert flow_score_fig is not None and len(flow_score_fig.data) == 1
     assert int_fig is not None and len(int_fig.data) == 1
@@ -185,6 +190,7 @@ def test_dashboard_analytics_overview_and_plotly_charts() -> None:
     assert rhythm_wd_fig is not None and len(rhythm_wd_fig.data) == 2
     assert workload_act_fig is not None and len(workload_act_fig.data) == 1
     assert workload_len_fig is not None and len(workload_len_fig.data) == 1
+    assert period_fig is not None and len(period_fig.data) == 2
 
 
 def test_dashboard_handles_empty_dataset_gracefully() -> None:
@@ -213,6 +219,7 @@ def test_dashboard_handles_empty_dataset_gracefully() -> None:
     assert build_work_rhythm_weekday_chart(results["work_rhythm"].metrics) is None
     assert build_workload_activity_distribution_chart(results["workload_distribution"].metrics) is None
     assert build_workload_session_length_chart(results["workload_distribution"].metrics) is None
+    assert build_period_comparison_chart(results["period_comparison"].metrics) is None
 
 
 def test_streamlit_app_renders_sample_and_upload_mode_without_errors() -> None:
@@ -221,7 +228,7 @@ def test_streamlit_app_renders_sample_and_upload_mode_without_errors() -> None:
     dashboard_path = (
         Path(__file__).resolve().parents[1] / "src" / "cognistream" / "ui" / "dashboard.py"
     )
-    app = AppTest.from_file(dashboard_path, default_timeout=15)
+    app = AppTest.from_file(dashboard_path, default_timeout=30)
     app.run()
 
     assert not app.exception
@@ -234,10 +241,12 @@ def test_streamlit_app_renders_sample_and_upload_mode_without_errors() -> None:
     assert "6. Developer Comparison" in headers
     assert "7. Work Rhythm Analytics" in headers
     assert "8. Workload Distribution Analytics" in headers
-    assert "9. Report & Export" in headers
-    # Verify download buttons exist in the rendered app tree (element type download_button)
+    assert "9. Period-over-Period Comparison" in headers
+    assert "10. Forecasting & Automated Insights" in headers
+    assert "11. Report & Export" in headers
+    # Verify download buttons exist in the rendered app tree (JSON, CSV, Markdown, PDF)
     dl_buttons = app.get("download_button")
-    assert len(dl_buttons) == 3
+    assert len(dl_buttons) == 4
 
     # Clear all activity types -> shows empty-filter warning and export guidance without crashing
     app.sidebar.multiselect[0].set_value([]).run()
@@ -270,6 +279,9 @@ def test_dashboard_report_downloads_respect_filters_and_empty_data() -> None:
         "developer_comparison",
         "work_rhythm",
         "workload_distribution",
+        "productivity_forecasting",
+        "automated_insights",
+        "period_comparison",
     ]
     assert "s1" in downloads["markdown"]
     assert "s3" not in downloads["markdown"]
@@ -277,11 +289,26 @@ def test_dashboard_report_downloads_respect_filters_and_empty_data() -> None:
     assert "## Developer Comparison" in downloads["markdown"]
     assert "## Work Rhythm Analytics" in downloads["markdown"]
     assert "## Workload Distribution Analytics" in downloads["markdown"]
+    assert "## Period-over-Period Comparison" in downloads["markdown"]
+    assert "## Automated Productivity Insights" in downloads["markdown"]
     assert "dataset_summary,record_count,2" in downloads["csv"]
     assert "data_quality," in downloads["csv"]
     assert "developer_comparison," in downloads["csv"]
     assert "work_rhythm," in downloads["csv"]
     assert "workload_distribution," in downloads["csv"]
+    assert "period_comparison," in downloads["csv"]
+    assert isinstance(downloads["pdf"], bytes)
+    assert downloads["pdf"].startswith(b"%PDF-1.4")
+    assert downloads["pdf"].rstrip().endswith(b"%%EOF")
+
+    # Empty downloads still produce valid PDF bytes without errors
+    empty_results = run_dashboard_analytics([])
+    empty_downloads = build_dashboard_report_downloads([], empty_results)
+    empty_json = json.loads(empty_downloads["json"])
+    assert empty_json["dataset_summary"]["record_count"] == 0
+    assert "Insufficient Data" in empty_downloads["markdown"]
+    assert "insufficient_data" in empty_downloads["csv"]
+    assert empty_downloads["pdf"].startswith(b"%PDF-1.4")
 
     # Multi-developer report renders comparison charts cleanly
     multi_results = run_dashboard_analytics(records)

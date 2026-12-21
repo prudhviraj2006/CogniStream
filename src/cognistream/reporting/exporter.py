@@ -378,6 +378,60 @@ def format_report_markdown(payload: Mapping[str, Any]) -> str:
             ]
         )
 
+    # Optional Period Comparison Section
+    period_comp = _find_analyzer(payload, "period_comparison")
+    if period_comp is not None:
+        pcm = period_comp.get("metrics") if isinstance(period_comp.get("metrics"), Mapping) else {}
+        expl = pcm.get("explanations") if isinstance(pcm.get("explanations"), Mapping) else {}
+        lines.extend(
+            [
+                "## Period-over-Period Comparison",
+                "",
+                f"- **Status:** `{_md_escape(period_comp.get('status', 'unknown'))}`",
+                f"- **Comparison Ready:** {bool(pcm.get('comparison_ready', False))}",
+                f"- **Summary:** {_md_escape(expl.get('summary') or 'N/A')}",
+                "",
+            ]
+        )
+
+    # Optional Forecasting Section
+    forecast = _find_analyzer(payload, "productivity_forecasting")
+    if forecast is not None:
+        fcm = forecast.get("metrics") if isinstance(forecast.get("metrics"), Mapping) else {}
+        lines.extend(
+            [
+                "## Productivity Forecasting",
+                "",
+                f"- **Status:** `{_md_escape(forecast.get('status', 'unknown'))}`",
+                f"- **Daily Forecast Available:** {bool(fcm.get('daily_forecast_available', False))}",
+                f"- **Daily Trend Direction:** {_md_escape(fcm.get('daily_trend_direction', 'N/A'))}",
+                f"- **Details:** {_md_escape(fcm.get('daily_forecast_explanation') or 'N/A')}",
+                "",
+            ]
+        )
+
+    # Optional Automated Insights Section
+    insights = _find_analyzer(payload, "automated_insights")
+    if insights is not None:
+        im = insights.get("metrics") if isinstance(insights.get("metrics"), Mapping) else {}
+        ins_list = im.get("insights") or []
+        lines.extend(
+            [
+                "## Automated Productivity Insights",
+                "",
+                f"- **Status:** `{_md_escape(insights.get('status', 'unknown'))}`",
+                f"- **Insights Count:** {im.get('insight_count', len(ins_list))}",
+            ]
+        )
+        for item in ins_list:
+            if not isinstance(item, Mapping):
+                continue
+            lines.append(
+                f"- **[{_md_escape(item.get('severity', 'info')).upper()}] {_md_escape(item.get('title'))}:** "
+                f"{_md_escape(item.get('observation'))} _Suggestion:_ {_md_escape(item.get('suggestion'))}"
+            )
+        lines.append("")
+
     # Methodology Section
     note = payload.get("methodology_note") or METHODOLOGY_NOTE
     lines.extend(

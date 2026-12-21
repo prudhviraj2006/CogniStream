@@ -12,7 +12,10 @@ from cognistream.analytics import (
     DataQualityProfiler,
     DeveloperComparisonAnalyzer,
     FlowStateAnalyzer,
+    PeriodComparisonAnalyzer,
     ProductivityAnalyzer,
+    ProductivityForecastAnalyzer,
+    ProductivityInsightsAnalyzer,
     WorkRhythmAnalyzer,
     WorkloadDistributionAnalyzer,
 )
@@ -30,6 +33,7 @@ from cognistream.reporting import (
     format_report_csv,
     format_report_json,
     format_report_markdown,
+    format_report_pdf,
 )
 
 FOCUS_LEVEL_COLORS = {
@@ -108,6 +112,8 @@ def run_dashboard_analytics(
     records: Sequence[ActivityRecord],
     min_flow_session_minutes: int = 25,
     context_switch_threshold_per_hour: int = 6,
+    period_a: tuple[date, date] | None = None,
+    period_b: tuple[date, date] | None = None,
 ) -> dict[str, AnalyticsResult]:
     """Execute the core analytics suite on the active dataset without duplicating logic."""
     return {
@@ -127,6 +133,15 @@ def run_dashboard_analytics(
             min_flow_session_minutes=min_flow_session_minutes
         ).analyze(records),
         "workload_distribution": WorkloadDistributionAnalyzer().analyze(records),
+        "productivity_forecasting": ProductivityForecastAnalyzer().analyze(records),
+        "automated_insights": ProductivityInsightsAnalyzer(
+            min_flow_session_minutes=min_flow_session_minutes,
+            context_switch_threshold_per_hour=context_switch_threshold_per_hour,
+        ).analyze(records),
+        "period_comparison": PeriodComparisonAnalyzer(
+            min_flow_session_minutes=min_flow_session_minutes,
+            context_switch_threshold_per_hour=context_switch_threshold_per_hour,
+        ).analyze(records, period_a=period_a, period_b=period_b),
     }
 
 
@@ -153,8 +168,8 @@ def extract_overview_metrics(
 def build_dashboard_report_downloads(
     records: Sequence[ActivityRecord],
     results: Mapping[str, AnalyticsResult],
-) -> dict[str, str]:
-    """Build in-memory JSON, CSV, and Markdown reports using the reporting module."""
+) -> dict[str, str | bytes]:
+    """Build in-memory JSON, CSV, Markdown, and PDF reports using the reporting module."""
     ordered_results = [
         results[key]
         for key in (
@@ -165,6 +180,9 @@ def build_dashboard_report_downloads(
             "developer_comparison",
             "work_rhythm",
             "workload_distribution",
+            "productivity_forecasting",
+            "automated_insights",
+            "period_comparison",
         )
         if key in results
     ]
@@ -173,6 +191,7 @@ def build_dashboard_report_downloads(
         "json": format_report_json(payload),
         "csv": format_report_csv(payload),
         "markdown": format_report_markdown(payload),
+        "pdf": format_report_pdf(payload),
     }
 
 
@@ -675,6 +694,43 @@ def build_workload_session_length_chart(workload_metrics: dict[str, Any]) -> Any
     return fig
 
 
+def build_period_comparison_chart(period_metrics: dict[str, Any]) -> Any | None:
+    """Create a grouped Plotly bar chart comparing Period A vs. Period B duration metrics."""
+    if not period_metrics.get("comparison_ready"):
+        return None
+    pa = period_metrics.get("period_a") or {}
+    pb = period_metrics.get("period_b") or {}
+
+    go = _get_plotly_go()
+    categories = ["Total Duration (min)", "Uninterrupted (min)", "Avg Session (min)"]
+    vals_a = [
+        pa.get("total_duration_minutes", 0.0),
+        pa.get("uninterrupted_duration_minutes", 0.0),
+        pa.get("average_session_duration_minutes", 0.0),
+    ]
+    vals_b = [
+        pb.get("total_duration_minutes", 0.0),
+        pb.get("uninterrupted_duration_minutes", 0.0),
+        pb.get("average_session_duration_minutes", 0.0),
+    ]
+
+    fig = go.Figure(
+        data=[
+            go.Bar(name="Period A", x=categories, y=vals_a, marker_color="#6baed6"),
+            go.Bar(name="Period B", x=categories, y=vals_b, marker_color="#1b9e77"),
+        ]
+    )
+    fig.update_layout(
+        barmode="group",
+        title="Period A vs. Period B Duration Comparison",
+        xaxis_title="Metric",
+        yaxis_title="Minutes",
+        margin=dict(l=20, r=20, t=45, b=20),
+        height=340,
+    )
+    return fig
+
+
 def _render_sidebar_inputs(
     config: Any,
     st: Any,
@@ -834,17 +890,48 @@ def render_dashboard() -> None:
             "Adjust the date range, activity-type, or developer filters in the sidebar."
         )
         st.divider()
-        st.header("9. Report & Export")
+        st.header("11. Report & Export")
         st.info(
             "No valid filtered activity records are available for report export. "
             "Adjust the active filters or load valid records to download reports."
         )
         st.stop()
 
+    unique_dates = sorted({sortable_timestamp(r.timestamp).date() for r in filtered_records})
+    period_a_range: tuple[date, date] | None = None
+    period_b_range: tuple[date, date] | None = None
+    if len(unique_dates) >= 2:
+        midpoint = len(unique_dates) // 2
+        default_a = (unique_dates[0], unique_dates[midpoint - 1])
+        default_b = (unique_dates[midpoint], unique_dates[-1])
+        with st.sidebar.expander("Period Comparison Ranges", expanded=False):
+            sel_a = st.date_input(
+                "Period A (Baseline UTC)",
+                value=default_a,
+                min_value=unique_dates[0],
+                max_value=unique_dates[-1],
+                key="period_a_range",
+            )
+            sel_b = st.date_input(
+                "Period B (Comparison UTC)",
+                value=default_b,
+                min_value=unique_dates[0],
+                max_value=unique_dates[-1],
+                key="period_b_range",
+            )
+            period_a_range = (
+                sel_a if isinstance(sel_a, tuple) and len(sel_a) == 2 else (sel_a, sel_a)
+            )
+            period_b_range = (
+                sel_b if isinstance(sel_b, tuple) and len(sel_b) == 2 else (sel_b, sel_b)
+            )
+
     results = run_dashboard_analytics(
         filtered_records,
         min_flow_session_minutes=min_flow_minutes,
         context_switch_threshold_per_hour=switch_threshold,
+        period_a=period_a_range,
+        period_b=period_b_range,
     )
     flow_res = results["flow_state"]
     load_res = results["cognitive_load"]
@@ -853,6 +940,9 @@ def render_dashboard() -> None:
     comp_res = results["developer_comparison"]
     rhythm_res = results["work_rhythm"]
     workload_res = results["workload_distribution"]
+    forecast_res = results["productivity_forecasting"]
+    insights_res = results["automated_insights"]
+    period_res = results["period_comparison"]
 
     # 1. Overview
     st.header("1. Overview")
@@ -1179,14 +1269,105 @@ def render_dashboard() -> None:
 
     st.divider()
 
-    # 9. Report & Export
-    st.header("9. Report & Export")
+    # 9. Period-over-Period Comparison
+    st.header("9. Period-over-Period Comparison")
+    period_m = period_res.metrics
+    st.caption(
+        "Compares recorded activity, session duration, and focus metrics between Period A "
+        "(baseline) and Period B (comparison) using sidebar Period Comparison Ranges."
+    )
+    if not period_m.get("comparison_ready"):
+        st.info(
+            str(
+                (period_m.get("explanations") or {}).get(
+                    "summary",
+                    "Need at least two distinct UTC dates (or two populated date ranges) for period comparison.",
+                )
+            )
+        )
+    else:
+        comps = period_m["comparisons"]
+        tot_d = comps["total_duration_minutes"]
+        unint_d = comps["uninterrupted_duration_minutes"]
+        focus_d = comps["average_focus_score"]
+        sw_d = comps["context_switches_per_hour"]
+
+        p_col1, p_col2, p_col3, p_col4 = st.columns(4)
+        p_col1.metric(
+            "Total Duration (B vs A)",
+            f"{tot_d['period_b']:.1f} min",
+            f"{tot_d['absolute_change']:+.1f} min",
+        )
+        p_col2.metric(
+            "Uninterrupted (B vs A)",
+            f"{unint_d['period_b']:.1f} min",
+            f"{unint_d['absolute_change']:+.1f} min",
+        )
+        p_col3.metric(
+            "Avg Focus Score",
+            f"{focus_d['period_b']:.1f}",
+            f"{focus_d['absolute_change']:+.1f} pts",
+        )
+        p_col4.metric(
+            "Context Switches / Hr",
+            f"{sw_d['period_b']:.2f}",
+            f"{sw_d['absolute_change']:+.2f}/hr",
+        )
+        st.write(period_m["explanations"]["summary"])
+        period_fig = build_period_comparison_chart(period_m)
+        if period_fig is not None:
+            st.plotly_chart(period_fig, width="stretch")
+
+    st.divider()
+
+    # 10. Forecasting & Automated Insights
+    st.header("10. Forecasting & Automated Insights")
+    forecast_m = forecast_res.metrics
+    insights_m = insights_res.metrics
+    f_col, i_col = st.columns(2)
+    with f_col:
+        st.subheader("Short-Term Forecast (Estimated)")
+        if not forecast_m.get("daily_forecast_available"):
+            st.info(
+                str(
+                    forecast_m.get(
+                        "daily_forecast_explanation",
+                        "Need at least 3 active UTC days for short-term daily forecasting.",
+                    )
+                )
+            )
+        else:
+            st.caption(
+                f"{forecast_m['daily_forecast_explanation']} "
+                "Estimates are statistical extrapolations, not guaranteed outcomes."
+            )
+            st.dataframe(
+                forecast_m["estimated_daily_forecast"],
+                width="stretch",
+                hide_index=True,
+            )
+    with i_col:
+        st.subheader("Automated Rule-Based Insights")
+        ins_items = insights_m.get("insights") or []
+        if not ins_items:
+            st.info("No automated insights available for the current filtered dataset.")
+        else:
+            for item in ins_items[:5]:
+                st.markdown(
+                    f"- **[{item['severity'].upper()}] {item['title']}** — "
+                    f"{item['observation']} *Suggestion:* {item['suggestion']}"
+                )
+
+    st.divider()
+
+    # 11. Report & Export
+    st.header("11. Report & Export")
     st.caption(
         f"Download structured reports for the active dataset ({len(filtered_records)} filtered "
         f"record(s) from {source_label})."
     )
     report_downloads = build_dashboard_report_downloads(filtered_records, results)
-    dcol1, dcol2, dcol3 = st.columns(3)
+    dcol1, dcol2, dcol3, dcol4 = st.columns(4)
     with dcol1:
         st.download_button(
             label="Download JSON Report",
@@ -1209,6 +1390,14 @@ def render_dashboard() -> None:
             data=report_downloads["markdown"],
             file_name="cognistream_report.md",
             mime="text/markdown",
+            width="stretch",
+        )
+    with dcol4:
+        st.download_button(
+            label="Download PDF Report",
+            data=report_downloads["pdf"],
+            file_name="cognistream_report.pdf",
+            mime="application/pdf",
             width="stretch",
         )
 

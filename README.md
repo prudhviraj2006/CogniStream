@@ -2,7 +2,7 @@
 
 **Developer Flow-State & Cognitive Load Analytics**
 
-> **Project Status:** Complete Core Analytics, Work Rhythm, Workload Distribution & Interactive Dashboard Active (Commit 13) — Rule-based flow-state, cognitive-load, productivity-trend, data-quality, developer-comparison, work-rhythm, and workload-distribution analytics are implemented, tested, and integrated into the Streamlit + Plotly dashboard and JSON/CSV/Markdown report exports.
+> **Project Status:** Week 2 Analytics, Period Comparison, PDF Reporting & Dashboard Active (Commit 17) — All 10 rule-based analytics modules (including period-over-period comparison, forecasting, and automated insights) are implemented, tested, and integrated into the Streamlit + Plotly dashboard with JSON, CSV, Markdown, and PDF report downloads.
 
 ---
 
@@ -56,7 +56,7 @@ CogniStream is designed to help developers and engineering teams understand work
 9. **Interactive Analytics Dashboard** (`cognistream.ui.dashboard`)
    - Streamlit web interface with sidebar controls for selecting the sample dataset or uploading custom `.json` / `.csv` activity files (displaying explicit validation errors without silently falling back to sample data).
    - Interactive sidebar filters for UTC date range, activity types, and developers, plus configurable analyzer thresholds.
-   - Nine interactive dashboard sections powered by the core analytics modules and Plotly charts:
+   - Eleven interactive dashboard sections (when multi-date data is present) powered by the core analytics modules and Plotly charts:
      - **Overview:** Total records, total working minutes, average session duration, uninterrupted focus sessions.
      - **Flow-State Analytics:** Uninterrupted work duration, focus scores (`0–100`), focus-level categories, Plotly distribution/score charts, and per-session explanations.
      - **Cognitive Load Analytics:** Estimated rule-based load indicators, context-switching frequency, interruption breakdowns, high-switching hourly periods, and explicit disclaimer that values are heuristic estimates rather than medical or scientifically validated measurements.
@@ -65,9 +65,11 @@ CogniStream is designed to help developers and engineering teams understand work
      - **Developer Comparison:** Per-active-day duration comparison chart, activity-type mix chart, and comparative table with unequal-period and low-volume notices.
      - **Work Rhythm Analytics:** Hourly (UTC) and weekday Plotly distribution charts, peak hours/weekdays, and uninterrupted-session period summary.
      - **Workload Distribution Analytics:** Activity-type distribution and session-length category Plotly charts, HHI concentration indicators, weekly workload table, and statistically flagged high-duration days.
-     - **Report & Export:** In-memory JSON, CSV, and Markdown report downloads generated via `cognistream.reporting` for the active filtered dataset.
+     - **Period-over-Period Comparison:** Interactive Period A vs. Period B UTC date-range selectors, absolute/percentage delta metrics, and grouped Plotly duration comparison chart.
+     - **Forecasting & Automated Insights:** Short-term statistical forecast table alongside evidence-backed rule-based insights.
+     - **Report & Export:** In-memory JSON, CSV, Markdown, and PDF report downloads generated via `cognistream.reporting` for the active filtered dataset.
 10. **Reporting & Exports** (`cognistream.reporting`)
-   - Structured report payload assembly (`build_report_payload`) plus JSON (`format_report_json`, `export_report_json`), CSV (`format_report_csv`, `export_report_csv`), and Markdown (`format_report_markdown`, `export_report_markdown`) generation including timestamps, dataset summaries, all analytics modules, and rule-based methodology notes.
+   - Structured report payload assembly (`build_report_payload`) plus JSON (`format_report_json`, `export_report_json`), CSV (`format_report_csv`, `export_report_csv`), Markdown (`format_report_markdown`, `export_report_markdown`), and pure-Python multi-page PDF (`format_report_pdf`, `export_report_pdf`) generation featuring executive summaries, formatted tables, vector bar charts, optional forecasting/insights/period-comparison sections, and rule-based methodology notes.
 
 ---
 
@@ -123,6 +125,7 @@ CogniStream/
 │       ├── reporting/
 │       │   ├── __init__.py
 │       │   ├── exporter.py
+│       │   ├── pdf_exporter.py
 │       │   └── visualizer.py
 │       └── ui/
 │           ├── __init__.py
@@ -141,6 +144,7 @@ CogniStream/
     ├── test_flow_state_analytics.py
     ├── test_forecasting.py
     ├── test_insights.py
+    ├── test_pdf_export.py
     ├── test_period_comparison.py
     ├── test_productivity_analytics.py
     ├── test_reporting.py
