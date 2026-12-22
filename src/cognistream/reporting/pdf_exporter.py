@@ -7,6 +7,7 @@ import textwrap
 from typing import Any, Mapping, Sequence
 
 from cognistream.reporting.exporter import METHODOLOGY_NOTE
+from cognistream.reporting.privacy import PRIVACY_LIMITATIONS_NOTE, sanitize_report_payload
 
 _PAGE_WIDTH = 612.0
 _PAGE_HEIGHT = 792.0
@@ -442,12 +443,22 @@ class _PdfCanvas:
         return bytes(buf)
 
 
-def format_report_pdf(payload: Mapping[str, Any]) -> bytes:
+def format_report_pdf(
+    payload: Mapping[str, Any],
+    *,
+    anonymize_developers: bool = False,
+    redact_notes: bool = False,
+) -> bytes:
     """Render a CogniStream report payload into a multi-page PDF byte document."""
+    effective = sanitize_report_payload(
+        payload,
+        anonymize_developers=anonymize_developers,
+        redact_notes=redact_notes,
+    )
     canvas = _PdfCanvas()
 
-    generated_at = str(payload.get("generated_at") or "N/A")
-    summary = payload.get("dataset_summary")
+    generated_at = str(effective.get("generated_at") or "N/A")
+    summary = effective.get("dataset_summary")
     summary_map = summary if isinstance(summary, Mapping) else {}
     record_count = int(summary_map.get("record_count", 0) or 0)
     total_duration = float(summary_map.get("total_duration_minutes", 0.0) or 0.0)
@@ -459,14 +470,15 @@ def format_report_pdf(payload: Mapping[str, Any]) -> bytes:
         f"Generated At: {generated_at}  |  Records: {record_count}",
     )
 
-    flow = _find_analyzer(payload, "flow_state")
-    load = _find_analyzer(payload, "cognitive_load")
-    prod = _find_analyzer(payload, "productivity_trends")
-    rhythm = _find_analyzer(payload, "work_rhythm")
-    workload = _find_analyzer(payload, "workload_distribution")
-    forecast = _find_analyzer(payload, "productivity_forecasting")
-    insights = _find_analyzer(payload, "automated_insights")
-    period_comp = _find_analyzer(payload, "period_comparison")
+    flow = _find_analyzer(effective, "flow_state")
+    load = _find_analyzer(effective, "cognitive_load")
+    prod = _find_analyzer(effective, "productivity_trends")
+    dev_comp = _find_analyzer(effective, "developer_comparison")
+    rhythm = _find_analyzer(effective, "work_rhythm")
+    workload = _find_analyzer(effective, "workload_distribution")
+    forecast = _find_analyzer(effective, "productivity_forecasting")
+    insights = _find_analyzer(effective, "automated_insights")
+    period_comp = _find_analyzer(effective, "period_comparison")
 
     fm = flow.get("metrics") if flow and isinstance(flow.get("metrics"), Mapping) else {}
     lm = load.get("metrics") if load and isinstance(load.get("metrics"), Mapping) else {}
@@ -692,16 +704,67 @@ def format_report_pdf(payload: Mapping[str, Any]) -> bytes:
                         size=8.8,
                     )
 
+    # Developer Comparison (when available)
+    if dev_comp is not None:
+        dcm = dev_comp.get("metrics") if isinstance(dev_comp.get("metrics"), Mapping) else {}
+        profiles = dcm.get("developer_profiles") or []
+        if isinstance(profiles, Sequence) and not isinstance(profiles, (str, bytes)) and profiles:
+            canvas.add_section_heading("Developer Comparison Summary")
+            d_rows = [
+                [
+                    str(p.get("developer_id", "")),
+                    str(p.get("active_days", 0)),
+                    f"{float(p.get('minutes_per_active_day', 0.0)):.1f}",
+                    f"{float(p.get('average_focus_score', 0.0)):.1f}",
+                    f"{float(p.get('context_switches_per_hour', 0.0)):.2f}",
+                ]
+                for p in profiles
+                if isinstance(p, Mapping)
+            ]
+            if d_rows:
+                canvas.add_table(
+                    ["Developer", "Active Days", "Min/Day", "Focus Score", "Switches/Hr"],
+                    d_rows,
+                    [146.0, 85.0, 95.0, 95.0, 95.0],
+                )
+
     # Methodology & Limitations
     canvas.add_section_heading("Methodology & Limitations")
-    note = str(payload.get("methodology_note") or METHODOLOGY_NOTE)
+    note = str(effective.get("methodology_note") or METHODOLOGY_NOTE)
     canvas.add_paragraph(note, size=9.0, color=(0.30, 0.33, 0.38))
+
+    privacy = effective.get("privacy")
+    if isinstance(privacy, Mapping):
+        canvas.add_section_heading("Privacy Settings Applied")
+        canvas.add_paragraph(
+            f"Developer IDs Anonymized: {bool(privacy.get('anonymized_developers', False))}  |  "
+            f"Session Notes Redacted: {bool(privacy.get('redacted_notes', False))}",
+            size=9.0,
+            bold=True,
+        )
+        canvas.add_paragraph(
+            str(privacy.get("note") or PRIVACY_LIMITATIONS_NOTE),
+            size=8.8,
+            color=(0.30, 0.33, 0.38),
+        )
 
     return canvas.build_bytes()
 
 
-def export_report_pdf(payload: Mapping[str, Any], target_path: Path) -> Path:
+def export_report_pdf(
+    payload: Mapping[str, Any],
+    target_path: Path,
+    *,
+    anonymize_developers: bool = False,
+    redact_notes: bool = False,
+) -> Path:
     """Write a generated PDF report payload to disk."""
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    target_path.write_bytes(format_report_pdf(payload))
+    target_path.write_bytes(
+        format_report_pdf(
+            payload,
+            anonymize_developers=anonymize_developers,
+            redact_notes=redact_notes,
+        )
+    )
     return target_path

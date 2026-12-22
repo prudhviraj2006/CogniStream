@@ -29,6 +29,7 @@ from cognistream.data import (
     summarize_records,
 )
 from cognistream.reporting import (
+    PRIVACY_LIMITATIONS_NOTE,
     build_calendar_heatmap_data,
     build_report_payload,
     format_report_csv,
@@ -36,6 +37,7 @@ from cognistream.reporting import (
     format_report_markdown,
     format_report_pdf,
     get_calendar_day_summary,
+    prepare_privacy_filtered_records,
 )
 
 FOCUS_LEVEL_COLORS = {
@@ -170,10 +172,35 @@ def extract_overview_metrics(
 def build_dashboard_report_downloads(
     records: Sequence[ActivityRecord],
     results: Mapping[str, AnalyticsResult],
+    *,
+    anonymize_developers: bool = False,
+    redact_notes: bool = False,
+    min_flow_session_minutes: int = 25,
+    context_switch_threshold_per_hour: int = 6,
+    period_a: tuple[date, date] | None = None,
+    period_b: tuple[date, date] | None = None,
 ) -> dict[str, str | bytes]:
     """Build in-memory JSON, CSV, Markdown, and PDF reports using the reporting module."""
+    export_records = records
+    export_results = results
+    privacy_meta: dict[str, Any] | None = None
+
+    if anonymize_developers or redact_notes:
+        export_records, privacy_meta = prepare_privacy_filtered_records(
+            records,
+            anonymize_developers=anonymize_developers,
+            redact_notes=redact_notes,
+        )
+        export_results = run_dashboard_analytics(
+            export_records,
+            min_flow_session_minutes=min_flow_session_minutes,
+            context_switch_threshold_per_hour=context_switch_threshold_per_hour,
+            period_a=period_a,
+            period_b=period_b,
+        )
+
     ordered_results = [
-        results[key]
+        export_results[key]
         for key in (
             "flow_state",
             "cognitive_load",
@@ -186,14 +213,34 @@ def build_dashboard_report_downloads(
             "automated_insights",
             "period_comparison",
         )
-        if key in results
+        if key in export_results
     ]
-    payload = build_report_payload(summarize_records(records), ordered_results)
+    payload = build_report_payload(
+        summarize_records(export_records),
+        ordered_results,
+        privacy_metadata=privacy_meta,
+    )
     return {
-        "json": format_report_json(payload),
-        "csv": format_report_csv(payload),
-        "markdown": format_report_markdown(payload),
-        "pdf": format_report_pdf(payload),
+        "json": format_report_json(
+            payload,
+            anonymize_developers=anonymize_developers,
+            redact_notes=redact_notes,
+        ),
+        "csv": format_report_csv(
+            payload,
+            anonymize_developers=anonymize_developers,
+            redact_notes=redact_notes,
+        ),
+        "markdown": format_report_markdown(
+            payload,
+            anonymize_developers=anonymize_developers,
+            redact_notes=redact_notes,
+        ),
+        "pdf": format_report_pdf(
+            payload,
+            anonymize_developers=anonymize_developers,
+            redact_notes=redact_notes,
+        ),
     }
 
 
@@ -1469,7 +1516,32 @@ def render_dashboard() -> None:
         f"Download structured reports for the active dataset ({len(filtered_records)} filtered "
         f"record(s) from {source_label})."
     )
-    report_downloads = build_dashboard_report_downloads(filtered_records, results)
+    pcol1, pcol2 = st.columns(2)
+    with pcol1:
+        anonymize_developers = st.checkbox(
+            "Anonymize Developer IDs (e.g., Developer 1, Developer 2)",
+            value=False,
+            key="export_anonymize_developers",
+        )
+    with pcol2:
+        redact_notes = st.checkbox(
+            "Redact Private Session Notes",
+            value=False,
+            key="export_redact_notes",
+        )
+    if anonymize_developers or redact_notes:
+        st.info(PRIVACY_LIMITATIONS_NOTE)
+
+    report_downloads = build_dashboard_report_downloads(
+        filtered_records,
+        results,
+        anonymize_developers=anonymize_developers,
+        redact_notes=redact_notes,
+        min_flow_session_minutes=min_flow_minutes,
+        context_switch_threshold_per_hour=switch_threshold,
+        period_a=period_a_range,
+        period_b=period_b_range,
+    )
     dcol1, dcol2, dcol3, dcol4 = st.columns(4)
     with dcol1:
         st.download_button(

@@ -12,6 +12,7 @@ from typing import Any, Mapping, Sequence
 
 from cognistream.analytics.base import AnalyticsResult
 from cognistream.data.models import DatasetSummary
+from cognistream.reporting.privacy import PRIVACY_LIMITATIONS_NOTE, sanitize_report_payload
 
 METHODOLOGY_NOTE = (
     "All CogniStream flow-state scores, cognitive-load indicators, and productivity "
@@ -23,26 +24,54 @@ METHODOLOGY_NOTE = (
 def build_report_payload(
     summary: DatasetSummary,
     results: Sequence[AnalyticsResult],
+    *,
+    privacy_metadata: Mapping[str, Any] | None = None,
 ) -> dict[str, object]:
     """Combine dataset summary and analyzer outputs into a structured report payload."""
-    return {
+    payload: dict[str, object] = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "stage": "initial_foundation",
         "dataset_summary": asdict(summary),
         "analytics_results": [asdict(result) for result in results],
         "methodology_note": METHODOLOGY_NOTE,
     }
+    if privacy_metadata is not None:
+        payload["privacy"] = dict(privacy_metadata)
+    return payload
 
 
-def format_report_json(payload: Mapping[str, Any]) -> str:
+def format_report_json(
+    payload: Mapping[str, Any],
+    *,
+    anonymize_developers: bool = False,
+    redact_notes: bool = False,
+) -> str:
     """Serialize a report payload as formatted JSON text."""
-    return json.dumps(payload, indent=2)
+    effective = sanitize_report_payload(
+        payload,
+        anonymize_developers=anonymize_developers,
+        redact_notes=redact_notes,
+    )
+    return json.dumps(effective, indent=2)
 
 
-def export_report_json(payload: Mapping[str, Any], target_path: Path) -> Path:
+def export_report_json(
+    payload: Mapping[str, Any],
+    target_path: Path,
+    *,
+    anonymize_developers: bool = False,
+    redact_notes: bool = False,
+) -> Path:
     """Write a report payload to disk as formatted JSON."""
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    target_path.write_text(format_report_json(payload), encoding="utf-8")
+    target_path.write_text(
+        format_report_json(
+            payload,
+            anonymize_developers=anonymize_developers,
+            redact_notes=redact_notes,
+        ),
+        encoding="utf-8",
+    )
     return target_path
 
 
@@ -72,25 +101,61 @@ def _flatten_metrics(
             rows.append((prefix or "metrics", metric_name, _stringify_cell(val), notes))
 
 
-def format_report_csv(payload: Mapping[str, Any]) -> str:
+def format_report_csv(
+    payload: Mapping[str, Any],
+    *,
+    anonymize_developers: bool = False,
+    redact_notes: bool = False,
+) -> str:
     """Format dataset summaries and analytics metrics as a structured CSV string."""
+    effective = sanitize_report_payload(
+        payload,
+        anonymize_developers=anonymize_developers,
+        redact_notes=redact_notes,
+    )
     output = io.StringIO(newline="")
     writer = csv.writer(output, lineterminator="\n")
     writer.writerow(["section", "metric", "value", "notes"])
 
-    generated_at = _stringify_cell(payload.get("generated_at"))
+    generated_at = _stringify_cell(effective.get("generated_at"))
     writer.writerow(["metadata", "generated_at", generated_at, ""])
-    writer.writerow(["metadata", "stage", _stringify_cell(payload.get("stage")), ""])
+    writer.writerow(["metadata", "stage", _stringify_cell(effective.get("stage")), ""])
     writer.writerow(
         [
             "methodology",
             "rule_based_estimates_disclaimer",
-            _stringify_cell(payload.get("methodology_note") or METHODOLOGY_NOTE),
+            _stringify_cell(effective.get("methodology_note") or METHODOLOGY_NOTE),
             "",
         ]
     )
+    privacy = effective.get("privacy")
+    if isinstance(privacy, Mapping):
+        writer.writerow(
+            [
+                "privacy",
+                "anonymized_developers",
+                _stringify_cell(bool(privacy.get("anonymized_developers", False))),
+                "",
+            ]
+        )
+        writer.writerow(
+            [
+                "privacy",
+                "redacted_notes",
+                _stringify_cell(bool(privacy.get("redacted_notes", False))),
+                "",
+            ]
+        )
+        writer.writerow(
+            [
+                "privacy",
+                "privacy_notice",
+                _stringify_cell(privacy.get("note") or PRIVACY_LIMITATIONS_NOTE),
+                "",
+            ]
+        )
 
-    summary = payload.get("dataset_summary")
+    summary = effective.get("dataset_summary")
     rows: list[tuple[str, str, str, str]] = []
     if isinstance(summary, Mapping):
         rows.append(("dataset_summary", "record_count", _stringify_cell(summary.get("record_count", 0)), ""))
@@ -114,7 +179,7 @@ def format_report_csv(payload: Mapping[str, Any]) -> str:
     else:
         rows.append(("dataset_summary", "record_count", "0", "Dataset summary unavailable"))
 
-    results = payload.get("analytics_results")
+    results = effective.get("analytics_results")
     if isinstance(results, Sequence) and not isinstance(results, (str, bytes)) and results:
         for entry in results:
             if not isinstance(entry, Mapping):
@@ -138,10 +203,24 @@ def format_report_csv(payload: Mapping[str, Any]) -> str:
     return output.getvalue()
 
 
-def export_report_csv(payload: Mapping[str, Any], target_path: Path) -> Path:
+def export_report_csv(
+    payload: Mapping[str, Any],
+    target_path: Path,
+    *,
+    anonymize_developers: bool = False,
+    redact_notes: bool = False,
+) -> Path:
     """Write a report payload to disk as a UTF-8 CSV file."""
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    target_path.write_text(format_report_csv(payload), encoding="utf-8", newline="")
+    target_path.write_text(
+        format_report_csv(
+            payload,
+            anonymize_developers=anonymize_developers,
+            redact_notes=redact_notes,
+        ),
+        encoding="utf-8",
+        newline="",
+    )
     return target_path
 
 
@@ -164,10 +243,20 @@ def _find_analyzer(payload: Mapping[str, Any], name: str) -> Mapping[str, Any] |
     return None
 
 
-def format_report_markdown(payload: Mapping[str, Any]) -> str:
+def format_report_markdown(
+    payload: Mapping[str, Any],
+    *,
+    anonymize_developers: bool = False,
+    redact_notes: bool = False,
+) -> str:
     """Generate a readable Markdown analytics report from a report payload."""
-    generated_at = payload.get("generated_at") or "N/A"
-    summary = payload.get("dataset_summary")
+    effective = sanitize_report_payload(
+        payload,
+        anonymize_developers=anonymize_developers,
+        redact_notes=redact_notes,
+    )
+    generated_at = effective.get("generated_at") or "N/A"
+    summary = effective.get("dataset_summary")
     summary_map = summary if isinstance(summary, Mapping) else {}
     record_count = summary_map.get("record_count", 0)
     total_duration = summary_map.get("total_duration_minutes", 0.0)
@@ -189,7 +278,7 @@ def format_report_markdown(payload: Mapping[str, Any]) -> str:
 
     # Flow-State Section
     lines.extend(["## Flow-State Analytics", ""])
-    flow = _find_analyzer(payload, "flow_state")
+    flow = _find_analyzer(effective, "flow_state")
     if flow is None:
         lines.append("_No flow-state analytics results available._")
     else:
@@ -230,7 +319,7 @@ def format_report_markdown(payload: Mapping[str, Any]) -> str:
 
     # Cognitive-Load Section
     lines.extend(["## Cognitive Load Analytics", ""])
-    load = _find_analyzer(payload, "cognitive_load")
+    load = _find_analyzer(effective, "cognitive_load")
     if load is None:
         lines.append("_No cognitive-load analytics results available._")
     else:
@@ -253,7 +342,7 @@ def format_report_markdown(payload: Mapping[str, Any]) -> str:
 
     # Productivity Trends Section
     lines.extend(["## Productivity Trends", ""])
-    prod = _find_analyzer(payload, "productivity_trends")
+    prod = _find_analyzer(effective, "productivity_trends")
     if prod is None:
         lines.append("_No productivity trend results available._")
     else:
@@ -294,7 +383,7 @@ def format_report_markdown(payload: Mapping[str, Any]) -> str:
     lines.append("")
 
     # Optional Data Quality Section (when included in payload)
-    quality = _find_analyzer(payload, "data_quality")
+    quality = _find_analyzer(effective, "data_quality")
     if quality is not None:
         qm = quality.get("metrics") if isinstance(quality.get("metrics"), Mapping) else {}
         lines.extend(
@@ -310,7 +399,7 @@ def format_report_markdown(payload: Mapping[str, Any]) -> str:
         )
 
     # Optional Developer Comparison Section (when included in payload)
-    comparison = _find_analyzer(payload, "developer_comparison")
+    comparison = _find_analyzer(effective, "developer_comparison")
     if comparison is not None:
         cm = comparison.get("metrics") if isinstance(comparison.get("metrics"), Mapping) else {}
         lines.extend(
@@ -345,7 +434,7 @@ def format_report_markdown(payload: Mapping[str, Any]) -> str:
         lines.append("")
 
     # Optional Work Rhythm Section (when included in payload)
-    rhythm = _find_analyzer(payload, "work_rhythm")
+    rhythm = _find_analyzer(effective, "work_rhythm")
     if rhythm is not None:
         rm = rhythm.get("metrics") if isinstance(rhythm.get("metrics"), Mapping) else {}
         lines.extend(
@@ -362,7 +451,7 @@ def format_report_markdown(payload: Mapping[str, Any]) -> str:
         )
 
     # Optional Workload Distribution Section (when included in payload)
-    workload = _find_analyzer(payload, "workload_distribution")
+    workload = _find_analyzer(effective, "workload_distribution")
     if workload is not None:
         wm = workload.get("metrics") if isinstance(workload.get("metrics"), Mapping) else {}
         lines.extend(
@@ -379,7 +468,7 @@ def format_report_markdown(payload: Mapping[str, Any]) -> str:
         )
 
     # Optional Period Comparison Section
-    period_comp = _find_analyzer(payload, "period_comparison")
+    period_comp = _find_analyzer(effective, "period_comparison")
     if period_comp is not None:
         pcm = period_comp.get("metrics") if isinstance(period_comp.get("metrics"), Mapping) else {}
         expl = pcm.get("explanations") if isinstance(pcm.get("explanations"), Mapping) else {}
@@ -395,7 +484,7 @@ def format_report_markdown(payload: Mapping[str, Any]) -> str:
         )
 
     # Optional Forecasting Section
-    forecast = _find_analyzer(payload, "productivity_forecasting")
+    forecast = _find_analyzer(effective, "productivity_forecasting")
     if forecast is not None:
         fcm = forecast.get("metrics") if isinstance(forecast.get("metrics"), Mapping) else {}
         lines.extend(
@@ -411,7 +500,7 @@ def format_report_markdown(payload: Mapping[str, Any]) -> str:
         )
 
     # Optional Automated Insights Section
-    insights = _find_analyzer(payload, "automated_insights")
+    insights = _find_analyzer(effective, "automated_insights")
     if insights is not None:
         im = insights.get("metrics") if isinstance(insights.get("metrics"), Mapping) else {}
         ins_list = im.get("insights") or []
@@ -432,8 +521,8 @@ def format_report_markdown(payload: Mapping[str, Any]) -> str:
             )
         lines.append("")
 
-    # Methodology Section
-    note = payload.get("methodology_note") or METHODOLOGY_NOTE
+    # Methodology & Privacy Section
+    note = effective.get("methodology_note") or METHODOLOGY_NOTE
     lines.extend(
         [
             "## Methodology & Limitations",
@@ -442,11 +531,36 @@ def format_report_markdown(payload: Mapping[str, Any]) -> str:
             "",
         ]
     )
+    privacy = effective.get("privacy")
+    if isinstance(privacy, Mapping):
+        lines.extend(
+            [
+                "## Privacy Settings Applied",
+                "",
+                f"- **Developer IDs Anonymized:** {bool(privacy.get('anonymized_developers', False))}",
+                f"- **Session Notes Redacted:** {bool(privacy.get('redacted_notes', False))}",
+                f"- **Notice:** {_md_escape(privacy.get('note') or PRIVACY_LIMITATIONS_NOTE)}",
+                "",
+            ]
+        )
     return "\n".join(lines)
 
 
-def export_report_markdown(payload: Mapping[str, Any], target_path: Path) -> Path:
+def export_report_markdown(
+    payload: Mapping[str, Any],
+    target_path: Path,
+    *,
+    anonymize_developers: bool = False,
+    redact_notes: bool = False,
+) -> Path:
     """Write a formatted Markdown report to disk."""
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    target_path.write_text(format_report_markdown(payload), encoding="utf-8")
+    target_path.write_text(
+        format_report_markdown(
+            payload,
+            anonymize_developers=anonymize_developers,
+            redact_notes=redact_notes,
+        ),
+        encoding="utf-8",
+    )
     return target_path

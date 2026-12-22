@@ -249,6 +249,12 @@ def test_streamlit_app_renders_sample_and_upload_mode_without_errors() -> None:
     dl_buttons = app.get("download_button")
     assert len(dl_buttons) == 4
 
+    # Enable privacy checkboxes in Report & Export -> renders cleanly with privacy notice
+    app.checkbox[0].set_value(True).run()
+    app.checkbox[1].set_value(True).run()
+    assert not app.exception
+    assert any("do not guarantee complete anonymity" in info.value for info in app.info)
+
     # Clear all activity types -> shows empty-filter warning and export guidance without crashing
     app.sidebar.multiselect[0].set_value([]).run()
     assert not app.exception
@@ -316,6 +322,22 @@ def test_dashboard_report_downloads_respect_filters_and_empty_data() -> None:
     multi_downloads = build_dashboard_report_downloads(records, multi_results)
     assert "alice" in multi_downloads["markdown"]
     assert "bob" in multi_downloads["markdown"]
+
+    # Privacy-enabled downloads anonymize developer IDs & preserve original records
+    anon_downloads = build_dashboard_report_downloads(
+        records,
+        multi_results,
+        anonymize_developers=True,
+        redact_notes=True,
+    )
+    assert "alice" not in anon_downloads["json"]
+    assert "bob" not in anon_downloads["json"]
+    assert "alice" not in anon_downloads["csv"]
+    assert "alice" not in anon_downloads["markdown"]
+    assert "alice" not in anon_downloads["pdf"].decode("latin-1", errors="ignore")
+    assert "Developer 1" in anon_downloads["markdown"]
+    assert "Developer 2" in anon_downloads["markdown"]
+    assert records[0].developer_id == "alice"
 
     empty_results = run_dashboard_analytics([])
     empty_downloads = build_dashboard_report_downloads([], empty_results)

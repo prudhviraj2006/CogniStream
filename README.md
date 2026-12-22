@@ -2,7 +2,7 @@
 
 **Developer Flow-State & Cognitive Load Analytics**
 
-> **Project Status:** Week 2 Analytics, Period Comparison, PDF Reporting & Dashboard Active (Commit 17) — All 10 rule-based analytics modules (including period-over-period comparison, forecasting, and automated insights) are implemented, tested, and integrated into the Streamlit + Plotly dashboard with JSON, CSV, Markdown, and PDF report downloads.
+> **Project Status:** Activity Calendar Heatmap & Privacy-Friendly Reporting Active (Commit 19) — All analytics modules, daily calendar heatmap, and privacy-configurable JSON, CSV, Markdown, and PDF report exports are implemented and tested.
 
 ---
 
@@ -68,9 +68,10 @@ CogniStream is designed to help developers and engineering teams understand work
      - **Period-over-Period Comparison:** Interactive Period A vs. Period B UTC date-range selectors, absolute/percentage delta metrics, and grouped Plotly duration comparison chart.
      - **Forecasting & Automated Insights:** Short-term statistical forecast table alongside evidence-backed rule-based insights.
      - **Activity Calendar Heatmap:** Plotly calendar grid (ISO weeks × weekdays) displaying daily duration intensity (`No Activity`, `Low`, `Medium`, `High`), developer scope selector, and single-date activity inspection.
-     - **Report & Export:** In-memory JSON, CSV, Markdown, and PDF report downloads generated via `cognistream.reporting` for the active filtered dataset.
+     - **Report & Export:** In-memory JSON, CSV, Markdown, and PDF report downloads generated via `cognistream.reporting` for the active filtered dataset, with configurable options to anonymize developer IDs (`Developer 1`, `Developer 2`, ...) and redact private session notes.
 10. **Reporting & Exports** (`cognistream.reporting`)
    - Structured report payload assembly (`build_report_payload`) plus JSON (`format_report_json`, `export_report_json`), CSV (`format_report_csv`, `export_report_csv`), Markdown (`format_report_markdown`, `export_report_markdown`), and pure-Python multi-page PDF (`format_report_pdf`, `export_report_pdf`) generation featuring executive summaries, formatted tables, vector bar charts, optional forecasting/insights/period-comparison sections, and rule-based methodology notes.
+   - **Privacy-Friendly Export Options** (`cognistream.reporting.privacy`): Supports replacing `developer_id` values with consistent sequential labels (`Developer 1`, `Developer 2`, ...) and redacting non-empty session `notes` (`[REDACTED]`) across JSON, CSV, Markdown, and PDF without mutating original in-memory records. *Privacy limitation:* anonymization does not guarantee complete anonymity—timestamps, session IDs, durations, activity types, and behavioral patterns remain in exported reports.
 
 ---
 
@@ -128,6 +129,7 @@ CogniStream/
 │       │   ├── calendar_heatmap.py
 │       │   ├── exporter.py
 │       │   ├── pdf_exporter.py
+│       │   ├── privacy.py
 │       │   └── visualizer.py
 │       └── ui/
 │           ├── __init__.py
@@ -149,6 +151,7 @@ CogniStream/
     ├── test_insights.py
     ├── test_pdf_export.py
     ├── test_period_comparison.py
+    ├── test_privacy_export.py
     ├── test_productivity_analytics.py
     ├── test_reporting.py
     ├── test_work_rhythm.py
