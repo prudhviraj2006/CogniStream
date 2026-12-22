@@ -29,11 +29,13 @@ from cognistream.data import (
     summarize_records,
 )
 from cognistream.reporting import (
+    build_calendar_heatmap_data,
     build_report_payload,
     format_report_csv,
     format_report_json,
     format_report_markdown,
     format_report_pdf,
+    get_calendar_day_summary,
 )
 
 FOCUS_LEVEL_COLORS = {
@@ -731,6 +733,55 @@ def build_period_comparison_chart(period_metrics: dict[str, Any]) -> Any | None:
     return fig
 
 
+def build_activity_calendar_heatmap_figure(calendar_data: Mapping[str, Any]) -> Any | None:
+    """Create a Plotly calendar-style heatmap (ISO week columns x weekday rows)."""
+    if calendar_data.get("status") != "ready" or not calendar_data.get("week_labels"):
+        return None
+
+    go = _get_plotly_go()
+    colorscale = [
+        [0.0, "#ebedf0"],
+        [0.24, "#ebedf0"],
+        [0.25, "#9be9a8"],
+        [0.49, "#9be9a8"],
+        [0.50, "#40c463"],
+        [0.74, "#40c463"],
+        [0.75, "#216e39"],
+        [1.0, "#216e39"],
+    ]
+
+    fig = go.Figure(
+        data=[
+            go.Heatmap(
+                z=calendar_data["z_matrix"],
+                x=calendar_data["week_labels"],
+                y=calendar_data["weekday_labels"],
+                text=calendar_data["hover_matrix"],
+                hoverinfo="text",
+                colorscale=colorscale,
+                zmin=0,
+                zmax=3,
+                xgap=3,
+                ygap=3,
+                colorbar=dict(
+                    title="Intensity",
+                    tickvals=[0, 1, 2, 3],
+                    ticktext=["None", "Low", "Medium", "High"],
+                ),
+            )
+        ]
+    )
+    fig.update_layout(
+        title=f"Daily Activity Calendar Heatmap ({calendar_data.get('developer_filter', 'All Developers')})",
+        xaxis_title="Week Starting (Monday, UTC)",
+        yaxis_title="Day of Week",
+        yaxis=dict(autorange="reversed"),
+        margin=dict(l=20, r=20, t=45, b=20),
+        height=320,
+    )
+    return fig
+
+
 def _render_sidebar_inputs(
     config: Any,
     st: Any,
@@ -890,7 +941,7 @@ def render_dashboard() -> None:
             "Adjust the date range, activity-type, or developer filters in the sidebar."
         )
         st.divider()
-        st.header("11. Report & Export")
+        st.header("12. Report & Export")
         st.info(
             "No valid filtered activity records are available for report export. "
             "Adjust the active filters or load valid records to download reports."
@@ -1360,8 +1411,60 @@ def render_dashboard() -> None:
 
     st.divider()
 
-    # 11. Report & Export
-    st.header("11. Report & Export")
+    # 11. Activity Calendar Heatmap
+    st.header("11. Activity Calendar Heatmap")
+    st.caption(
+        "Calendar-grid view of daily working duration intensity (Low < 60m, Medium 60–179m, "
+        "High >= 180m), including zero-activity days in the observed date span."
+    )
+    cal_devs = sorted({(r.developer_id or "").strip() or "unknown" for r in filtered_records})
+    cal_dev_choice = st.selectbox(
+        "Calendar Developer Scope",
+        options=["All Developers", *cal_devs],
+        index=0,
+        key="calendar_developer_scope",
+    )
+    calendar_data = build_calendar_heatmap_data(
+        filtered_records,
+        developer_id=cal_dev_choice,
+    )
+    if calendar_data["status"] != "ready":
+        st.info("No activity records available for the selected developer calendar view.")
+    else:
+        cal_c1, cal_c2, cal_c3, cal_c4 = st.columns(4)
+        cal_c1.metric("Calendar Days", calendar_data["total_calendar_days"])
+        cal_c2.metric("Active Days", calendar_data["active_days"])
+        cal_c3.metric("Zero-Activity Days", calendar_data["zero_activity_days"])
+        cal_c4.metric("High-Intensity Days", calendar_data["intensity_counts"]["High"])
+
+        cal_fig = build_activity_calendar_heatmap_figure(calendar_data)
+        if cal_fig is not None:
+            st.plotly_chart(cal_fig, width="stretch")
+
+        cal_dates = sorted(calendar_data["daily_entries"].keys())
+        if cal_dates:
+            selected_cal_date = st.selectbox(
+                "Inspect Date Activity Summary (UTC)",
+                options=cal_dates,
+                index=len(cal_dates) - 1,
+                key="calendar_inspect_date",
+            )
+            day_summary = get_calendar_day_summary(calendar_data, selected_cal_date)
+            st.write(
+                f"**{day_summary['date']} ({day_summary['weekday']})** — "
+                f"Intensity: **{day_summary['intensity_level']}** | "
+                f"Duration: **{day_summary['total_minutes']:.1f} min** | "
+                f"Sessions: **{day_summary['session_count']}**"
+            )
+            if day_summary["sessions"]:
+                st.dataframe(day_summary["sessions"], width="stretch", hide_index=True)
+            else:
+                st.info("No recorded activity on this calendar date.")
+
+    st.divider()
+
+    # 12. Report & Export
+    st.header("12. Report & Export")
     st.caption(
         f"Download structured reports for the active dataset ({len(filtered_records)} filtered "
         f"record(s) from {source_label})."

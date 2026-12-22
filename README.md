@@ -67,6 +67,7 @@ CogniStream is designed to help developers and engineering teams understand work
      - **Workload Distribution Analytics:** Activity-type distribution and session-length category Plotly charts, HHI concentration indicators, weekly workload table, and statistically flagged high-duration days.
      - **Period-over-Period Comparison:** Interactive Period A vs. Period B UTC date-range selectors, absolute/percentage delta metrics, and grouped Plotly duration comparison chart.
      - **Forecasting & Automated Insights:** Short-term statistical forecast table alongside evidence-backed rule-based insights.
+     - **Activity Calendar Heatmap:** Plotly calendar grid (ISO weeks × weekdays) displaying daily duration intensity (`No Activity`, `Low`, `Medium`, `High`), developer scope selector, and single-date activity inspection.
      - **Report & Export:** In-memory JSON, CSV, Markdown, and PDF report downloads generated via `cognistream.reporting` for the active filtered dataset.
 10. **Reporting & Exports** (`cognistream.reporting`)
    - Structured report payload assembly (`build_report_payload`) plus JSON (`format_report_json`, `export_report_json`), CSV (`format_report_csv`, `export_report_csv`), Markdown (`format_report_markdown`, `export_report_markdown`), and pure-Python multi-page PDF (`format_report_pdf`, `export_report_pdf`) generation featuring executive summaries, formatted tables, vector bar charts, optional forecasting/insights/period-comparison sections, and rule-based methodology notes.
@@ -124,6 +125,7 @@ CogniStream/
 │       │   └── preprocessor.py
 │       ├── reporting/
 │       │   ├── __init__.py
+│       │   ├── calendar_heatmap.py
 │       │   ├── exporter.py
 │       │   ├── pdf_exporter.py
 │       │   └── visualizer.py
@@ -134,6 +136,7 @@ CogniStream/
 └── tests/
     ├── __init__.py
     ├── test_analytics_foundation.py
+    ├── test_calendar_heatmap.py
     ├── test_cli.py
     ├── test_cognitive_load_analytics.py
     ├── test_config.py
