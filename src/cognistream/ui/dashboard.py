@@ -39,6 +39,12 @@ from cognistream.reporting import (
     get_calendar_day_summary,
     prepare_privacy_filtered_records,
 )
+from cognistream.ui.session_explorer import (
+    VALID_SESSION_SORT_FIELDS,
+    build_session_explorer_rows,
+    build_session_table_rows,
+    get_session_detail,
+)
 
 FOCUS_LEVEL_COLORS = {
     "Deep Flow": "#1b9e77",
@@ -988,7 +994,7 @@ def render_dashboard() -> None:
             "Adjust the date range, activity-type, or developer filters in the sidebar."
         )
         st.divider()
-        st.header("12. Report & Export")
+        st.header("13. Report & Export")
         st.info(
             "No valid filtered activity records are available for report export. "
             "Adjust the active filters or load valid records to download reports."
@@ -1510,8 +1516,134 @@ def render_dashboard() -> None:
 
     st.divider()
 
-    # 12. Report & Export
-    st.header("12. Report & Export")
+    # 12. Session Explorer
+    st.header("12. Session Explorer")
+    st.caption(
+        "Inspect individual recorded sessions within the active dataset, filter by developer, "
+        "activity type, or UTC date range, sort by duration, interruptions, or context switches, "
+        "and view session-level focus metrics."
+    )
+    exp_devs = sorted({(r.developer_id or "").strip() or "unknown" for r in filtered_records})
+    exp_types = sorted({(r.activity_type or "").strip() or "unknown" for r in filtered_records})
+    exp_col1, exp_col2, exp_col3, exp_col4 = st.columns(4)
+    with exp_col1:
+        exp_dev = st.selectbox(
+            "Explorer Developer",
+            options=["All Developers", *exp_devs],
+            index=0,
+            key="session_explorer_developer",
+        )
+    with exp_col2:
+        exp_type = st.selectbox(
+            "Explorer Activity Type",
+            options=["All Types", *exp_types],
+            index=0,
+            key="session_explorer_activity_type",
+        )
+    with exp_col3:
+        exp_sort_by = st.selectbox(
+            "Sort Sessions By",
+            options=list(VALID_SESSION_SORT_FIELDS),
+            index=1,
+            format_func=lambda field: {
+                "timestamp": "Timestamp (UTC)",
+                "duration_minutes": "Duration (min)",
+                "interruption_count": "Interruptions",
+                "context_switches": "Context Switches",
+            }.get(field, field),
+            key="session_explorer_sort_by",
+        )
+    with exp_col4:
+        exp_sort_order = st.selectbox(
+            "Sort Order",
+            options=["Descending", "Ascending"],
+            index=0,
+            key="session_explorer_sort_order",
+        )
+
+    exp_start_date: date | None = None
+    exp_end_date: date | None = None
+    if unique_dates:
+        exp_date_selection = st.date_input(
+            "Explorer Date Range (UTC)",
+            value=(unique_dates[0], unique_dates[-1]),
+            min_value=unique_dates[0],
+            max_value=unique_dates[-1],
+            key="session_explorer_date_range",
+        )
+        if isinstance(exp_date_selection, tuple) and len(exp_date_selection) == 2:
+            exp_start_date, exp_end_date = exp_date_selection
+        elif isinstance(exp_date_selection, date):
+            exp_start_date = exp_date_selection
+            exp_end_date = exp_date_selection
+
+    explorer_rows = build_session_explorer_rows(
+        filtered_records,
+        flow_res,
+        developer_id=exp_dev,
+        activity_type=exp_type,
+        start_date=exp_start_date,
+        end_date=exp_end_date,
+        sort_by=exp_sort_by,
+        ascending=(exp_sort_order == "Ascending"),
+    )
+    if not explorer_rows:
+        st.info("No activity sessions match the selected Session Explorer filters.")
+    else:
+        st.dataframe(
+            build_session_table_rows(explorer_rows),
+            width="stretch",
+            hide_index=True,
+        )
+        selected_session_id = st.selectbox(
+            "Select Session for Detailed Inspection",
+            options=[row["session_id"] for row in explorer_rows],
+            index=0,
+            key="session_explorer_selected_session",
+        )
+        detail = get_session_detail(explorer_rows, selected_session_id)
+        if detail is not None:
+            st.subheader(f"Session Detail: {detail['session_id']}")
+            det_c1, det_c2, det_c3, det_c4 = st.columns(4)
+            det_c1.metric(
+                "Duration (min)",
+                f"{detail['duration_minutes']:.1f}"
+                if detail["duration_minutes"] is not None
+                else "N/A",
+            )
+            det_c2.metric(
+                "Interruptions",
+                str(detail["interruption_count"])
+                if detail["interruption_count"] is not None
+                else "N/A",
+            )
+            det_c3.metric(
+                "Context Switches",
+                str(detail["context_switches"])
+                if detail["context_switches"] is not None
+                else "N/A",
+            )
+            det_c4.metric(
+                "Focus Score",
+                f"{detail['focus_score']:.1f} / 100"
+                if detail["focus_score"] is not None
+                else "Unavailable",
+            )
+            st.write(
+                f"**Developer:** {detail['developer_id']} | "
+                f"**Activity Type:** {detail['activity_type']} | "
+                f"**Timestamp (UTC):** {detail['timestamp_utc']} | "
+                f"**Focus Level:** {detail['focus_level']} | "
+                f"**Uninterrupted:** "
+                f"{'Yes' if detail['is_uninterrupted'] is True else ('No' if detail['is_uninterrupted'] is False else 'Unknown')}"
+            )
+            st.write(f"**Focus Metric Explanation:** {detail['focus_explanation']}")
+            st.write(f"**Session Notes:** {detail['notes_display']}")
+
+    st.divider()
+
+    # 13. Report & Export
+    st.header("13. Report & Export")
     st.caption(
         f"Download structured reports for the active dataset ({len(filtered_records)} filtered "
         f"record(s) from {source_label})."

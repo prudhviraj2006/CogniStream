@@ -244,7 +244,9 @@ def test_streamlit_app_renders_sample_and_upload_mode_without_errors() -> None:
     assert "9. Period-over-Period Comparison" in headers
     assert "10. Forecasting & Automated Insights" in headers
     assert "11. Activity Calendar Heatmap" in headers
-    assert "12. Report & Export" in headers
+    assert "12. Session Explorer" in headers
+    assert "13. Report & Export" in headers
+    assert any(sub.value.startswith("Session Detail:") for sub in app.main.subheader)
     # Verify download buttons exist in the rendered app tree (JSON, CSV, Markdown, PDF)
     dl_buttons = app.get("download_button")
     assert len(dl_buttons) == 4
