@@ -398,6 +398,39 @@ def format_report_markdown(
             ]
         )
 
+    # Optional Data Quality Recommendations Section (when included in payload)
+    quality_recs = _find_analyzer(effective, "data_quality_recommendations")
+    if quality_recs is not None:
+        qrm = quality_recs.get("metrics") if isinstance(quality_recs.get("metrics"), Mapping) else {}
+        prio_counts = qrm.get("priority_counts") if isinstance(qrm.get("priority_counts"), Mapping) else {}
+        lines.extend(
+            [
+                "## Data Quality Recommendations",
+                "",
+                f"- **Status:** `{_md_escape(quality_recs.get('status', 'unknown'))}`",
+                f"- **Summary:** {_md_escape(qrm.get('summary', 'N/A'))}",
+                f"- **Priority Breakdown:** High={prio_counts.get('High', 0)}, Medium={prio_counts.get('Medium', 0)}, Low={prio_counts.get('Low', 0)}",
+                "",
+            ]
+        )
+        rec_items = qrm.get("recommendations")
+        if isinstance(rec_items, Sequence) and not isinstance(rec_items, (str, bytes)) and rec_items:
+            for item in rec_items:
+                if not isinstance(item, Mapping):
+                    continue
+                affected_sids = item.get("affected_session_ids")
+                sid_preview = (
+                    ", ".join(str(sid) for sid in affected_sids[:5])
+                    if isinstance(affected_sids, Sequence) and not isinstance(affected_sids, (str, bytes)) and affected_sids
+                    else "None"
+                )
+                lines.append(
+                    f"- **[{_md_escape(item.get('priority', 'Low')).upper()}] {_md_escape(item.get('title'))}** "
+                    f"(affected: {item.get('affected_count', 0)}; sessions: `{_md_escape(sid_preview)}`): "
+                    f"{_md_escape(item.get('explanation'))} _Action:_ {_md_escape(item.get('recommended_action'))}"
+                )
+            lines.append("")
+
     # Optional Developer Comparison Section (when included in payload)
     comparison = _find_analyzer(effective, "developer_comparison")
     if comparison is not None:

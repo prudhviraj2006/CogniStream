@@ -246,6 +246,7 @@ def test_streamlit_app_renders_sample_and_upload_mode_without_errors() -> None:
     assert "11. Activity Calendar Heatmap" in headers
     assert "12. Session Explorer" in headers
     assert "13. Report & Export" in headers
+    assert any(sub.value == "Data Quality Recommendations" for sub in app.main.subheader)
     assert any(sub.value.startswith("Session Detail:") for sub in app.main.subheader)
     # Verify download buttons exist in the rendered app tree (JSON, CSV, Markdown, PDF)
     dl_buttons = app.get("download_button")
@@ -285,6 +286,7 @@ def test_dashboard_report_downloads_respect_filters_and_empty_data() -> None:
         "cognitive_load",
         "productivity_trends",
         "data_quality",
+        "data_quality_recommendations",
         "developer_comparison",
         "work_rhythm",
         "workload_distribution",
@@ -295,6 +297,7 @@ def test_dashboard_report_downloads_respect_filters_and_empty_data() -> None:
     assert "s1" in downloads["markdown"]
     assert "s3" not in downloads["markdown"]
     assert "## Data Quality Profiling" in downloads["markdown"]
+    assert "## Data Quality Recommendations" in downloads["markdown"]
     assert "## Developer Comparison" in downloads["markdown"]
     assert "## Work Rhythm Analytics" in downloads["markdown"]
     assert "## Workload Distribution Analytics" in downloads["markdown"]
@@ -302,6 +305,7 @@ def test_dashboard_report_downloads_respect_filters_and_empty_data() -> None:
     assert "## Automated Productivity Insights" in downloads["markdown"]
     assert "dataset_summary,record_count,2" in downloads["csv"]
     assert "data_quality," in downloads["csv"]
+    assert "data_quality_recommendations," in downloads["csv"]
     assert "developer_comparison," in downloads["csv"]
     assert "work_rhythm," in downloads["csv"]
     assert "workload_distribution," in downloads["csv"]

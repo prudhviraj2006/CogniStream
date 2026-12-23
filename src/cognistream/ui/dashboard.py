@@ -10,6 +10,7 @@ from cognistream.analytics import (
     AnalyticsResult,
     CognitiveLoadAnalyzer,
     DataQualityProfiler,
+    DataQualityRecommendationAnalyzer,
     DeveloperComparisonAnalyzer,
     FlowStateAnalyzer,
     PeriodComparisonAnalyzer,
@@ -126,6 +127,7 @@ def run_dashboard_analytics(
     period_b: tuple[date, date] | None = None,
 ) -> dict[str, AnalyticsResult]:
     """Execute the core analytics suite on the active dataset without duplicating logic."""
+    quality_res = DataQualityProfiler().analyze(records)
     return {
         "flow_state": FlowStateAnalyzer(
             min_flow_session_minutes=min_flow_session_minutes
@@ -134,7 +136,10 @@ def run_dashboard_analytics(
             context_switch_threshold_per_hour=context_switch_threshold_per_hour
         ).analyze(records),
         "productivity_trends": ProductivityAnalyzer().analyze(records),
-        "data_quality": DataQualityProfiler().analyze(records),
+        "data_quality": quality_res,
+        "data_quality_recommendations": DataQualityRecommendationAnalyzer().analyze(
+            records, quality_result=quality_res
+        ),
         "developer_comparison": DeveloperComparisonAnalyzer(
             min_flow_session_minutes=min_flow_session_minutes,
             context_switch_threshold_per_hour=context_switch_threshold_per_hour,
@@ -212,6 +217,7 @@ def build_dashboard_report_downloads(
             "cognitive_load",
             "productivity_trends",
             "data_quality",
+            "data_quality_recommendations",
             "developer_comparison",
             "work_rhythm",
             "workload_distribution",
@@ -1041,6 +1047,7 @@ def render_dashboard() -> None:
     load_res = results["cognitive_load"]
     prod_res = results["productivity_trends"]
     quality_res = results["data_quality"]
+    quality_rec_res = results["data_quality_recommendations"]
     comp_res = results["developer_comparison"]
     rhythm_res = results["work_rhythm"]
     workload_res = results["workload_distribution"]
@@ -1216,6 +1223,23 @@ def render_dashboard() -> None:
             st.dataframe(quality_m["warnings"], width="stretch", hide_index=True)
     else:
         st.success("No data quality warnings were detected in the active filtered dataset.")
+
+    st.subheader("Data Quality Recommendations")
+    qrec_m = quality_rec_res.metrics
+    qrec_items = qrec_m.get("recommendations") or []
+    st.caption(
+        f"{qrec_m.get('summary', '')} Original activity records remain unchanged in memory."
+    )
+    if not qrec_items:
+        st.success("No corrective data-quality actions are currently recommended.")
+    else:
+        for rec in qrec_items:
+            sessions_preview = ", ".join(rec.get("affected_session_ids", [])[:5]) or "None"
+            st.markdown(
+                f"- **[{rec['priority'].upper()} PRIORITY] {rec['title']}** "
+                f"(Affected: {rec['affected_count']} | Sessions: `{sessions_preview}`) — "
+                f"{rec['explanation']} *Recommended Action:* {rec['recommended_action']}"
+            )
 
     st.divider()
 

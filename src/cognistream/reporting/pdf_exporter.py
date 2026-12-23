@@ -479,6 +479,7 @@ def format_report_pdf(
     forecast = _find_analyzer(effective, "productivity_forecasting")
     insights = _find_analyzer(effective, "automated_insights")
     period_comp = _find_analyzer(effective, "period_comparison")
+    quality_recs = _find_analyzer(effective, "data_quality_recommendations")
 
     fm = flow.get("metrics") if flow and isinstance(flow.get("metrics"), Mapping) else {}
     lm = load.get("metrics") if load and isinstance(load.get("metrics"), Mapping) else {}
@@ -726,6 +727,28 @@ def format_report_pdf(
                     ["Developer", "Active Days", "Min/Day", "Focus Score", "Switches/Hr"],
                     d_rows,
                     [146.0, 85.0, 95.0, 95.0, 95.0],
+                )
+
+    # Data Quality Recommendations (when available)
+    if quality_recs is not None:
+        qrm = (
+            quality_recs.get("metrics")
+            if isinstance(quality_recs.get("metrics"), Mapping)
+            else {}
+        )
+        canvas.add_section_heading("Data Quality Recommendations")
+        canvas.add_paragraph(str(qrm.get("summary") or "No recommendations available."))
+        rec_items = qrm.get("recommendations") or []
+        if isinstance(rec_items, Sequence) and not isinstance(rec_items, (str, bytes)) and rec_items:
+            for item in rec_items[:8]:
+                if not isinstance(item, Mapping):
+                    continue
+                canvas.add_paragraph(
+                    f"[{str(item.get('priority', 'Low')).upper()}] {item.get('title', '')} "
+                    f"(affected: {item.get('affected_count', 0)}): {item.get('explanation', '')} "
+                    f"Action: {item.get('recommended_action', '')}",
+                    indent=8.0,
+                    size=8.8,
                 )
 
     # Methodology & Limitations

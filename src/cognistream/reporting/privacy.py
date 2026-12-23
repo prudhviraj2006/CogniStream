@@ -111,6 +111,17 @@ def _collect_payload_developer_ids(payload: Mapping[str, Any]) -> list[str]:
                 if isinstance(warn, Mapping) and warn.get("developer_id"):
                     found.add(str(warn["developer_id"]))
 
+        recommendations = metrics.get("recommendations")
+        if isinstance(recommendations, Sequence) and not isinstance(recommendations, (str, bytes)):
+            for rec in recommendations:
+                if not isinstance(rec, Mapping):
+                    continue
+                rec_devs = rec.get("developer_ids")
+                if isinstance(rec_devs, Sequence) and not isinstance(rec_devs, (str, bytes)):
+                    for dev_id in rec_devs:
+                        if dev_id:
+                            found.add(str(dev_id))
+
     return sorted(found)
 
 

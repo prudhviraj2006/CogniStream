@@ -9,6 +9,10 @@ from cognistream.analytics.forecasting import ProductivityForecastAnalyzer
 from cognistream.analytics.insights import ProductivityInsightsAnalyzer
 from cognistream.analytics.period_comparison import PeriodComparisonAnalyzer
 from cognistream.analytics.productivity import ProductivityAnalyzer
+from cognistream.analytics.quality_recommendations import (
+    DataQualityRecommendationAnalyzer,
+    generate_quality_recommendations,
+)
 from cognistream.analytics.work_rhythm import WorkRhythmAnalyzer
 from cognistream.analytics.workload_distribution import WorkloadDistributionAnalyzer
 
@@ -19,6 +23,8 @@ __all__ = [
     "CognitiveLoadAnalyzer",
     "ProductivityAnalyzer",
     "DataQualityProfiler",
+    "DataQualityRecommendationAnalyzer",
+    "generate_quality_recommendations",
     "DeveloperComparisonAnalyzer",
     "WorkRhythmAnalyzer",
     "WorkloadDistributionAnalyzer",

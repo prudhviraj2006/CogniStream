@@ -2,7 +2,7 @@
 
 **Developer Flow-State & Cognitive Load Analytics**
 
-> **Project Status:** Developer Session Explorer Active (Commit 20) — All analytics modules, daily calendar heatmap, interactive session explorer, and privacy-configurable JSON, CSV, Markdown, and PDF report exports are implemented and tested.
+> **Project Status:** Actionable Data Quality Recommendations Active (Commit 21) — All analytics modules, daily calendar heatmap, interactive session explorer, actionable data-quality recommendations, and privacy-configurable JSON, CSV, Markdown, and PDF report exports are implemented and tested.
 
 ---
 
@@ -33,6 +33,9 @@ CogniStream is designed to help developers and engineering teams understand work
 5. **Activity Data Quality Profiling** (`cognistream.analytics.data_quality.DataQualityProfiler`)
    - Detects overlapping intervals within the same developer's timeline, zero-duration sessions, unusually long sessions, high context-switch or interruption counts, and invalid/incomplete records.
    - Emits structured informational warnings without silently modifying or deleting original records.
+6. **Actionable Data Quality Recommendations** (`cognistream.analytics.quality_recommendations.DataQualityRecommendationAnalyzer`)
+   - Consumes `DataQualityProfiler` warnings (plus developer attribution checks) in a separate read-only recommendation module without altering detection logic or mutating source records.
+   - Generates prioritized (`High`, `Medium`, `Low`) explanations and concrete review actions for overlapping sessions, zero-duration or unusually long sessions, missing/invalid fields, and elevated context-switch or interruption counts.
 6. **Developer Comparison Analytics** (`cognistream.analytics.developer_comparison.DeveloperComparisonAnalyzer`)
    - Compares session counts, durations, uninterrupted work, focus scores, context-switch rates, and activity-type shares across developers using per-active-day normalization for unequal observation periods.
    - Explicitly notes that comparisons describe recorded activity patterns rather than employee quality or actual human productivity, and never exposes private session notes.
@@ -61,7 +64,7 @@ CogniStream is designed to help developers and engineering teams understand work
      - **Flow-State Analytics:** Uninterrupted work duration, focus scores (`0–100`), focus-level categories, Plotly distribution/score charts, and per-session explanations.
      - **Cognitive Load Analytics:** Estimated rule-based load indicators, context-switching frequency, interruption breakdowns, high-switching hourly periods, and explicit disclaimer that values are heuristic estimates rather than medical or scientifically validated measurements.
      - **Productivity Trends:** Daily duration trends, stacked activity-type breakdowns over time, active/missing day summaries, and isolated per-developer summaries.
-     - **Data Quality Profiling:** Warning counts, clean-record ratio, category breakdown chart, and expandable warning table.
+     - **Data Quality Profiling:** Warning counts, clean-record ratio, category breakdown chart, expandable warning table, and prioritized actionable recommendations.
      - **Developer Comparison:** Per-active-day duration comparison chart, activity-type mix chart, and comparative table with unequal-period and low-volume notices.
      - **Work Rhythm Analytics:** Hourly (UTC) and weekday Plotly distribution charts, peak hours/weekdays, and uninterrupted-session period summary.
      - **Workload Distribution Analytics:** Activity-type distribution and session-length category Plotly charts, HHI concentration indicators, weekly workload table, and statistically flagged high-duration days.
@@ -118,6 +121,7 @@ CogniStream/
 │       │   ├── insights.py
 │       │   ├── period_comparison.py
 │       │   ├── productivity.py
+│       │   ├── quality_recommendations.py
 │       │   ├── work_rhythm.py
 │       │   └── workload_distribution.py
 │       ├── data/
@@ -155,6 +159,7 @@ CogniStream/
     ├── test_period_comparison.py
     ├── test_privacy_export.py
     ├── test_productivity_analytics.py
+    ├── test_quality_recommendations.py
     ├── test_reporting.py
     ├── test_session_explorer.py
     ├── test_work_rhythm.py
